@@ -1,0 +1,121 @@
+@@CHAPTER 2 | État de l'art et étude comparative | Introduction; Concepts de base; Étude de l'existant; Technologies et étude comparative; Analyse critique; Conclusion
+<h2>Introduction</h2>
+<p>Ce chapitre présente les notions nécessaires au projet, les approches utilisées par les
+plateformes de transport existantes, puis compare les technologies candidates pour chaque
+couche de l'architecture.</p>
+
+<h2>Concepts de base</h2>
+<h3>Le Big Data</h3>
+<p>Le Big Data désigne des ensembles de données trop volumineux, trop rapides ou trop variés
+pour les outils classiques. Décrit à l'origine par les 3V — volume, vélocité, variété [[laney]] —, il
+est aujourd'hui caractérisé par les 5V, qui ajoutent la véracité et la valeur.
+Les positions GPS d'une flotte relèvent surtout de la vélocité (un message toutes les quelques
+secondes par véhicule) et du volume (accumulation de l'historique).</p>
+<h3>Traitement batch et traitement en flux</h3>
+<p>Le traitement batch traite un lot de données déjà stockées, avec une latence de quelques minutes
+à quelques heures. Le traitement en flux (streaming) traite chaque événement dès son arrivée,
+avec une latence de l'ordre de la seconde.</p>
+<h3>Architectures Lambda et Kappa</h3>
+<p>L'<b>architecture Lambda</b> [[marz]] combine une couche batch (historique complet, résultats exacts) et une
+couche temps réel (résultats rapides), fusionnées par une couche de service. Elle offre précision
+et rapidité, mais impose de maintenir deux chaînes de code.</p>
+<p>L'<b>architecture Kappa</b> [[kreps2014]] fait tout passer par un seul flux, rejouable depuis un journal comme
+Kafka. Elle est plus simple, mais rend certains calculs historiques plus coûteux.</p>
+<h3>Bus de messages (publish/subscribe)</h3>
+<p>Les producteurs publient des messages dans des « topics » ; les consommateurs s'y abonnent
+sans connaître les producteurs. Ce découplage permet d'ajouter des consommateurs sans
+modifier la source. Kafka implémente ce modèle sous la forme d'un journal partitionné, répliqué
+et persistant [[kafka2011]].</p>
+<h3>Données géospatiales</h3>
+<p>Une position est un couple latitude/longitude. Pour être interrogée (distance, zone, carte), elle
+doit être stockée dans un type géographique, comme le type <code>geo_point</code> d'Elasticsearch [[geopoint]].
+La distance entre deux points du globe se calcule avec la formule de Haversine [[haversine]].</p>
+
+<h2>Étude de l'existant</h2>
+<h3>Description de l'existant</h3>
+<p>Les grandes plateformes de transport à la demande, comme Uber ou Lyft, décrivent dans leurs
+publications techniques des architectures proches :</p>
+<ul>
+<li>un bus de messages distribué (Apache Kafka) qui centralise les événements des applications chauffeurs et clients ;</li>
+<li>un moteur de traitement en flux (Apache Flink ou Spark) qui calcule en continu l'offre, la demande et les tarifs par zone ;</li>
+<li>un découpage de la ville en cellules géographiques (Uber a développé la grille hexagonale H3 [[h3]]) ;</li>
+<li>des bases analytiques temps réel et des tableaux de bord de pilotage.</li>
+</ul>
+<h3>Critique de l'existant</h3>
+<p>Ces systèmes visent des millions d'utilisateurs et reposent sur des développements propriétaires,
+coûteux à reproduire. Ils ne sont pas accessibles à un petit opérateur ni adaptés à un cadre
+pédagogique.</p>
+<h3>Solution proposée</h3>
+<p>Notre projet reprend leur principe — un flux d'événements central, un traitement par zone, une
+visualisation temps réel — avec des outils open source, à l'échelle d'un prototype déployable sur
+un seul poste.</p>
+
+<h2>Technologies et étude comparative</h2>
+<h3>Ingestion des flux</h3>
+<div class="tbl" data-cap="Comparaison des plateformes de streaming">
+<table>
+<tr><th>Critère</th><th>Apache Kafka</th><th>RabbitMQ</th><th>Apache Pulsar</th><th>Amazon Kinesis</th></tr>
+<tr><td>Modèle</td><td>Journal distribué, pub/sub</td><td>File de messages</td><td>Journal distribué, pub/sub</td><td>Service managé</td></tr>
+<tr><td>Débit</td><td>Très élevé</td><td>Moyen</td><td>Très élevé</td><td>Élevé</td></tr>
+<tr><td>Rejeu des messages</td><td>Oui (rétention)</td><td>Non par défaut</td><td>Oui</td><td>Oui (durée limitée)</td></tr>
+<tr><td>Open source / local</td><td>Oui</td><td>Oui</td><td>Oui</td><td>Non (cloud AWS)</td></tr>
+<tr><td>Écosystème</td><td>Très large (Logstash, Spark, Flink)</td><td>Large</td><td>Plus récent</td><td>AWS</td></tr>
+</table></div>
+<p><b>Choix :</b> Apache Kafka, pour son débit, le rejeu des messages et ses connecteurs natifs avec
+Logstash et Spark.</p>
+
+<h3>Traitement des données</h3>
+<div class="tbl" data-cap="Comparaison des moteurs de traitement">
+<table>
+<tr><th>Critère</th><th>Apache Spark</th><th>Apache Flink</th><th>Apache Storm</th><th>Kafka Streams</th></tr>
+<tr><td>Batch</td><td>Oui</td><td>Oui</td><td>Non</td><td>Non</td></tr>
+<tr><td>Streaming</td><td>Micro-batch (Structured Streaming)</td><td>Natif, événement par événement</td><td>Natif</td><td>Natif</td></tr>
+<tr><td>Latence</td><td>Secondes</td><td>Millisecondes</td><td>Millisecondes</td><td>Millisecondes</td></tr>
+<tr><td>API Python</td><td>Oui (PySpark)</td><td>Partielle (PyFlink)</td><td>Limitée</td><td>Non (Java)</td></tr>
+<tr><td>Analyse / ML</td><td>Très riche (SQL, MLlib)</td><td>Moyen</td><td>Faible</td><td>Faible</td></tr>
+</table></div>
+<p><b>Choix :</b> Apache Spark (PySpark) [[rdd, structured]], car il couvre le batch et le streaming avec une seule API
+Python et offre SQL et MLlib pour l'analyse. Flink [[flink]] offrirait une latence plus faible, mais son
+API Python est moins complète.</p>
+
+<h3>Stockage et visualisation</h3>
+<div class="tbl" data-cap="Comparaison des solutions de stockage et de visualisation">
+<table>
+<tr><th>Critère</th><th>Elasticsearch + Kibana</th><th>Cassandra</th><th>MongoDB</th><th>InfluxDB + Grafana</th><th>HDFS</th></tr>
+<tr><td>Type</td><td>Moteur de recherche orienté documents</td><td>Base colonnes large</td><td>Base documents</td><td>Base séries temporelles</td><td>Fichiers distribués</td></tr>
+<tr><td>Requêtes géographiques</td><td>Natives (geo_point, geo_shape)</td><td>Non natives</td><td>Oui (2dsphere)</td><td>Limitées</td><td>Non</td></tr>
+<tr><td>Recherche et agrégations</td><td>Très rapides</td><td>Limitées</td><td>Bonnes</td><td>Bonnes sur le temps</td><td>Via Spark/Hive</td></tr>
+<tr><td>Visualisation intégrée</td><td>Kibana (cartes, dashboards)</td><td>Non</td><td>Charts (limité)</td><td>Grafana</td><td>Non</td></tr>
+<tr><td>Ingestion depuis Kafka</td><td>Logstash natif</td><td>Connecteur</td><td>Connecteur</td><td>Telegraf</td><td>Connecteur</td></tr>
+</table></div>
+<p><b>Choix :</b> Elasticsearch, Logstash et Kibana (ELK) [[esguide]], pour les requêtes géographiques natives,
+les agrégations rapides et les cartes temps réel de Kibana [[kibanamaps]].</p>
+
+<h3>Déploiement</h3>
+<p>Docker et Docker Compose [[compose]] décrivent les sept services dans un seul fichier et les lancent en
+une commande, sur n'importe quel poste Ubuntu. Kubernetes serait adapté à une production
+multi-serveurs, mais trop lourd pour un prototype sur une seule machine.</p>
+
+<h2>Analyse critique</h2>
+<p>L'architecture retenue est hybride : Kafka, Logstash et Elasticsearch forment la chaîne temps
+réel ; Spark Structured Streaming calcule les agrégats par zone sur les mêmes flux, et Spark en mode
+batch relit l'historique pour les analyses. Elle se rapproche ainsi d'une architecture Lambda
+simplifiée, dont la couche de service est Elasticsearch.</p>
+<p><b>Points forts :</b></p>
+<ul>
+<li>outils open source, matures et largement documentés ;</li>
+<li>découplage par Kafka : on ajoute un consommateur (Spark, ERP Odoo) sans toucher au simulateur ;</li>
+<li>carte et indicateurs disponibles sans développement d'interface.</li>
+</ul>
+<p><b>Limites :</b></p>
+<ul>
+<li>Logstash et Elasticsearch consomment beaucoup de mémoire (au moins 8 Go de RAM pour toute la pile) ;</li>
+<li>déploiement mono-nœud, sans réplication ni haute disponibilité ;</li>
+<li>sécurité désactivée (xpack) pour simplifier le prototype ;</li>
+<li>données simulées, qui ne reflètent pas toutes les irrégularités d'un GPS réel.</li>
+</ul>
+
+<h2>Conclusion</h2>
+<p>L'étude comparative justifie le choix de Kafka pour l'ingestion, d'ELK pour le stockage et la
+visualisation, de Spark pour le traitement et l'analyse, et de Docker Compose pour le déploiement. Le chapitre
+suivant précise les besoins auxquels cette architecture doit répondre.</p>

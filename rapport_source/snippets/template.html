@@ -1,0 +1,20 @@
+<div style="font:8pt DejaVu Sans Mono;color:#555;margin-bottom:2pt">elasticsearch/setup_index.sh — lignes 7 à 26</div><pre><span style="color:#9aa0a6"> 7</span>  curl<span style="color: #BBB"> </span>-s<span style="color: #BBB"> </span>-X<span style="color: #BBB"> </span>PUT<span style="color: #BBB"> </span><span style="color: #4070A0">"</span><span style="color: #BB60D5">$ES</span><span style="color: #4070A0">/_index_template/uber-geo"</span><span style="color: #BBB"> </span>-H<span style="color: #BBB"> </span><span style="color: #4070A0">'Content-Type: application/json'</span><span style="color: #BBB"> </span>-d<span style="color: #BBB"> </span><span style="color: #4070A0">'{</span>
+<span style="color:#9aa0a6"> 8</span>  <span style="color: #4070A0">  "index_patterns": ["taxi-locations-*", "client-requests-*", "zone-stats"],</span>
+<span style="color:#9aa0a6"> 9</span>  <span style="color: #4070A0">  "template": {</span>
+<span style="color:#9aa0a6">10</span>  <span style="color: #4070A0">    "settings": { "number_of_replicas": 0 },</span>
+<span style="color:#9aa0a6">11</span>  <span style="color: #4070A0">    "mappings": {</span>
+<span style="color:#9aa0a6">12</span>  <span style="color: #4070A0">      "properties": {</span>
+<span style="color:#9aa0a6">13</span>  <span style="color: #4070A0">        "location":         { "type": "geo_point" },</span>
+<span style="color:#9aa0a6">14</span>  <span style="color: #4070A0">        "pickup_location":  { "type": "geo_point" },</span>
+<span style="color:#9aa0a6">15</span>  <span style="color: #4070A0">        "dropoff_location": { "type": "geo_point" },</span>
+<span style="color:#9aa0a6">16</span>  <span style="color: #4070A0">        "status":     { "type": "keyword" },</span>
+<span style="color:#9aa0a6">17</span>  <span style="color: #4070A0">        "zone":       { "type": "keyword" },</span>
+<span style="color:#9aa0a6">18</span>  <span style="color: #4070A0">        "taxi_id":    { "type": "keyword" },</span>
+<span style="color:#9aa0a6">19</span>  <span style="color: #4070A0">        "request_id": { "type": "keyword" },</span>
+<span style="color:#9aa0a6">20</span>  <span style="color: #4070A0">        "client_id":  { "type": "keyword" },</span>
+<span style="color:#9aa0a6">21</span>  <span style="color: #4070A0">        "driver":     { "type": "keyword" },</span>
+<span style="color:#9aa0a6">22</span>  <span style="color: #4070A0">        "@timestamp": { "type": "date" }</span>
+<span style="color:#9aa0a6">23</span>  <span style="color: #4070A0">      }</span>
+<span style="color:#9aa0a6">24</span>  <span style="color: #4070A0">    }</span>
+<span style="color:#9aa0a6">25</span>  <span style="color: #4070A0">  }</span>
+<span style="color:#9aa0a6">26</span>  <span style="color: #4070A0">}'</span></pre>

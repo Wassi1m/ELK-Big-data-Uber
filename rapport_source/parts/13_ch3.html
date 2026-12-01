@@ -1,0 +1,116 @@
+@@CHAPTER 3 | Analyse et spécification des besoins | Introduction; Identification des acteurs; Spécification des besoins; Diagramme de cas d'utilisation global; Description textuelle des cas d'utilisation; Conclusion
+<h2>Introduction</h2>
+<p>Ce chapitre identifie les acteurs du système, puis spécifie les besoins fonctionnels, les besoins
+non fonctionnels et les principaux cas d'utilisation.</p>
+
+<h2>Identification des acteurs</h2>
+<div class="tbl" data-cap="Acteurs du système" data-key="acteurs">
+<table>
+<tr><th style="width:24%">Acteur</th><th style="width:18%">Type</th><th>Rôle</th></tr>
+<tr><td>Gestionnaire de flotte</td><td>Humain, principal</td><td>Suit les taxis et les demandes en temps réel et pilote l'offre par zone</td></tr>
+<tr><td>Analyste de données</td><td>Humain, principal</td><td>Analyse l'historique (zones, temps d'attente, distances, annulations) avec Spark</td></tr>
+<tr><td>Administrateur système</td><td>Humain, secondaire</td><td>Déploie, démarre, arrête et sauvegarde la plateforme</td></tr>
+<tr><td>Simulateur (taxis et clients)</td><td>Système</td><td>Produit les positions GPS des taxis et les demandes des clients</td></tr>
+</table></div>
+
+<h2>Spécification des besoins</h2>
+<h3>Besoins fonctionnels</h3>
+<h4>Collecte et ingestion</h4>
+<ul>
+<li><b>BF1 :</b> générer en continu la position GPS de chaque taxi (identifiant, chauffeur, statut, vitesse, zone) ;</li>
+<li><b>BF2 :</b> générer les demandes des clients (point de prise en charge, destination, distance, statut) et les attribuer au taxi libre le plus proche ;</li>
+<li><b>BF3 :</b> publier ces événements dans des topics Kafka.</li>
+</ul>
+<h4>Traitement et stockage</h4>
+<ul>
+<li><b>BF4 :</b> lire les topics Kafka et convertir les coordonnées en type <code>geo_point</code> ;</li>
+<li><b>BF5 :</b> indexer la position actuelle des taxis et des demandes (index <i>-live</i>) ;</li>
+<li><b>BF6 :</b> conserver l'historique des positions et des demandes (index <i>-history</i>) ;</li>
+<li><b>BF7 :</b> calculer les statistiques par zone : taxis disponibles, taxis occupés, clients en attente, courses terminées et annulées (index <i>zone-stats</i>).</li>
+</ul>
+<h4>Visualisation et suivi</h4>
+<ul>
+<li><b>BF8 :</b> afficher sur une carte de Tunis la position actuelle des taxis, colorée par statut, et les clients en attente ;</li>
+<li><b>BF9 :</b> afficher les indicateurs clés : taxis actifs, demandes en cours, vitesse moyenne, distance moyenne d'une course ;</li>
+<li><b>BF10 :</b> afficher des graphiques par statut, par zone et dans le temps, rafraîchis automatiquement ;</li>
+<li><b>BF11 :</b> filtrer les données par période, zone ou statut.</li>
+</ul>
+<h4>Analyse</h4>
+<ul>
+<li><b>BF12 :</b> analyser l'historique avec PySpark : zones les plus demandées, temps d'attente moyen, taux d'annulation, distance des courses, activité par période.</li>
+</ul>
+<h4>Administration</h4>
+<ul>
+<li><b>BF13 :</b> démarrer et arrêter toute la plateforme par script ;</li>
+<li><b>BF14 :</b> sauvegarder et restaurer automatiquement le tableau de bord et la carte Kibana ;</li>
+<li><b>BF15 :</b> superviser les topics et les messages Kafka (Kafka UI).</li>
+</ul>
+
+<h3>Besoins non fonctionnels</h3>
+<div class="tbl" data-cap="Besoins non fonctionnels" data-key="bnf">
+<table>
+<tr><th style="width:17%">Exigence</th><th style="width:38%">Description</th><th>Critère mesurable</th></tr>
+<tr><td>Performance</td><td>Les positions apparaissent rapidement sur la carte</td><td>Latence de bout en bout inférieure à 10 s ; rafraîchissement de la carte toutes les 5 s</td></tr>
+<tr><td>Débit</td><td>Absorber le flux de toute la flotte sans perte</td><td>Au moins 40 positions par seconde (40 taxis) indexées sans perte</td></tr>
+<tr><td>Scalabilité</td><td>Ajouter des taxis ou des consommateurs sans refonte</td><td>Nombre de taxis réglable (--taxis) ; partitions Kafka, ajout de nœuds Elasticsearch</td></tr>
+<tr><td>Disponibilité</td><td>Les données survivent à un redémarrage</td><td>Volume Docker persistant, sauvegarde Kibana</td></tr>
+<tr><td>Fiabilité</td><td>Aucun message perdu en cas de panne d'un consommateur</td><td>Rétention et rejeu des messages Kafka</td></tr>
+<tr><td>Portabilité</td><td>Installation identique sur tout poste</td><td>Docker Compose sur Ubuntu ; démarrage en une commande</td></tr>
+<tr><td>Ressources</td><td>Fonctionner sur un ordinateur portable</td><td>16 Go de RAM ; Elasticsearch limité à 1 Go et Logstash à 512 Mo de tas</td></tr>
+<tr><td>Ergonomie</td><td>Lecture immédiate de la situation</td><td>Carte, indicateurs et graphiques sur un seul écran</td></tr>
+<tr><td>Maintenabilité</td><td>Configuration lisible et versionnée</td><td>Fichiers YAML et scripts sous Git</td></tr>
+<tr><td>Sécurité</td><td>Accès restreint en production</td><td>Authentification Elasticsearch/Kibana à activer hors prototype</td></tr>
+</table></div>
+
+<h2>Diagramme de cas d'utilisation global</h2>
+<p>La {{fig:usecase}} relie chaque acteur aux fonctions qu'il utilise.</p>
+<figure data-key="usecase"><img src="img/orig-001.png" style="width:100%"><figcaption>Diagramme de cas d'utilisation global</figcaption></figure>
+<p>Le gestionnaire de flotte est l'utilisateur principal du temps réel ; l'analyste travaille sur
+l'historique ; l'administrateur exploite la plateforme ; le simulateur alimente le système.</p>
+
+<h2>Description textuelle des cas d'utilisation</h2>
+<h3>Cas d'utilisation « Suivre la carte temps réel »</h3>
+<div class="tbl" data-cap="Description du cas « Suivre la carte temps réel »">
+<table>
+<tr><th style="width:22%">Élément</th><th>Description</th></tr>
+<tr><td>Acteur</td><td>Gestionnaire de flotte</td></tr>
+<tr><td>Précondition</td><td>La plateforme est démarrée et le simulateur envoie des données</td></tr>
+<tr><td>Scénario nominal</td><td>1. Le gestionnaire ouvre le tableau de bord « Uber Tunis — Suivi temps réel ».<br>
+2. Le système affiche la carte de Tunis avec les taxis colorés par statut et les clients en attente.<br>
+3. La carte se rafraîchit toutes les 5 secondes.<br>
+4. Le gestionnaire clique sur un taxi pour voir son identifiant, son chauffeur, son statut et sa vitesse.</td></tr>
+<tr><td>Scénario alternatif</td><td>Aucune donnée récente : la carte est vide ; le gestionnaire élargit la période ou vérifie le simulateur</td></tr>
+<tr><td>Postcondition</td><td>Le gestionnaire connaît la répartition des taxis et des clients</td></tr>
+</table></div>
+
+<h3>Cas d'utilisation « Publier positions et demandes »</h3>
+<div class="tbl" data-cap="Description du cas « Publier positions et demandes »">
+<table>
+<tr><th style="width:22%">Élément</th><th>Description</th></tr>
+<tr><td>Acteur</td><td>Simulateur</td></tr>
+<tr><td>Précondition</td><td>Kafka est démarré</td></tr>
+<tr><td>Scénario nominal</td><td>1. Le simulateur calcule la nouvelle position de chaque taxi.<br>
+2. Il génère de nouvelles demandes clients et les attribue aux taxis libres.<br>
+3. Il publie les événements JSON dans les topics Kafka.<br>
+4. Logstash les lit, les transforme et les indexe dans Elasticsearch.</td></tr>
+<tr><td>Scénario alternatif</td><td>Kafka indisponible : le producteur Kafka réessaie la connexion ; les messages sont mis en tampon</td></tr>
+<tr><td>Postcondition</td><td>Les index <i>-live</i> et <i>-history</i> sont à jour</td></tr>
+</table></div>
+
+<h3>Cas d'utilisation « Analyser l'historique »</h3>
+<div class="tbl" data-cap="Description du cas « Analyser l'historique »">
+<table>
+<tr><th style="width:22%">Élément</th><th>Description</th></tr>
+<tr><td>Acteur</td><td>Analyste de données</td></tr>
+<tr><td>Précondition</td><td>L'historique contient des données ; Jupyter est accessible</td></tr>
+<tr><td>Scénario nominal</td><td>1. L'analyste ouvre un notebook PySpark.<br>
+2. Il charge l'historique des demandes depuis Elasticsearch.<br>
+3. Il calcule les zones les plus demandées, les temps d'attente, les taux d'annulation et les distances moyennes.<br>
+4. Il visualise et exporte les résultats.</td></tr>
+<tr><td>Postcondition</td><td>Les résultats d'analyse sont disponibles pour la décision</td></tr>
+</table></div>
+
+<h2>Conclusion</h2>
+<p>Ce chapitre a fixé quatre acteurs, quinze besoins fonctionnels et dix besoins non fonctionnels.
+Ils servent de référence pour la conception de l'architecture, présentée dans le chapitre suivant,
+et pour son évaluation au chapitre 6.</p>

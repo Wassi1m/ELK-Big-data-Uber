@@ -1,0 +1,37 @@
+<div style="font:8pt DejaVu Sans Mono;color:#555;margin-bottom:2pt">notebooks/streaming_stats.py — lignes 14 à 51</div><pre><span style="color:#9aa0a6">14</span>  <span style="color: #60A0B0; font-style: italic"># Package Kafka adapte a la version de Spark de l'image</span>
+<span style="color:#9aa0a6">15</span>  spark_ver <span style="color: #666">=</span> pyspark<span style="color: #666">.</span>__version__
+<span style="color:#9aa0a6">16</span>  scala_ver <span style="color: #666">=</span> <span style="color: #4070A0">"2.13"</span> <span style="color: #007020; font-weight: bold">if</span> spark_ver<span style="color: #666">.</span>startswith(<span style="color: #4070A0">"4"</span>) <span style="color: #007020; font-weight: bold">else</span> <span style="color: #4070A0">"2.12"</span>
+<span style="color:#9aa0a6">17</span>  kafka_pkg <span style="color: #666">=</span> <span style="color: #4070A0">f"org.apache.spark:spark-sql-kafka-0-10_</span><span style="color: #70A0D0; font-style: italic">{</span>scala_ver<span style="color: #70A0D0; font-style: italic">}</span><span style="color: #4070A0">:</span><span style="color: #70A0D0; font-style: italic">{</span>spark_ver<span style="color: #70A0D0; font-style: italic">}</span><span style="color: #4070A0">"</span>
+<span style="color:#9aa0a6">18</span>  
+<span style="color:#9aa0a6">19</span>  spark <span style="color: #666">=</span> (SparkSession<span style="color: #666">.</span>builder
+<span style="color:#9aa0a6">20</span>           <span style="color: #666">.</span>appName(<span style="color: #4070A0">"uber-zone-stats"</span>)
+<span style="color:#9aa0a6">21</span>           <span style="color: #666">.</span>config(<span style="color: #4070A0">"spark.jars.packages"</span>, kafka_pkg)
+<span style="color:#9aa0a6">22</span>           <span style="color: #666">.</span>config(<span style="color: #4070A0">"spark.sql.shuffle.partitions"</span>, <span style="color: #4070A0">"4"</span>)
+<span style="color:#9aa0a6">23</span>           <span style="color: #666">.</span>getOrCreate())
+<span style="color:#9aa0a6">24</span>  spark<span style="color: #666">.</span>sparkContext<span style="color: #666">.</span>setLogLevel(<span style="color: #4070A0">"WARN"</span>)
+<span style="color:#9aa0a6">25</span>  
+<span style="color:#9aa0a6">26</span>  BOOTSTRAP <span style="color: #666">=</span> <span style="color: #4070A0">"kafka:29092"</span>
+<span style="color:#9aa0a6">27</span>  
+<span style="color:#9aa0a6">28</span>  taxi_schema <span style="color: #666">=</span> (StructType()
+<span style="color:#9aa0a6">29</span>                 <span style="color: #666">.</span>add(<span style="color: #4070A0">"taxi_id"</span>, StringType())<span style="color: #666">.</span>add(<span style="color: #4070A0">"status"</span>, StringType())
+<span style="color:#9aa0a6">30</span>                 <span style="color: #666">.</span>add(<span style="color: #4070A0">"zone"</span>, StringType())<span style="color: #666">.</span>add(<span style="color: #4070A0">"lat"</span>, DoubleType())
+<span style="color:#9aa0a6">31</span>                 <span style="color: #666">.</span>add(<span style="color: #4070A0">"lon"</span>, DoubleType())<span style="color: #666">.</span>add(<span style="color: #4070A0">"timestamp"</span>, StringType()))
+<span style="color:#9aa0a6">32</span>  
+<span style="color:#9aa0a6">33</span>  client_schema <span style="color: #666">=</span> (StructType()
+<span style="color:#9aa0a6">34</span>                   <span style="color: #666">.</span>add(<span style="color: #4070A0">"request_id"</span>, StringType())<span style="color: #666">.</span>add(<span style="color: #4070A0">"status"</span>, StringType())
+<span style="color:#9aa0a6">35</span>                   <span style="color: #666">.</span>add(<span style="color: #4070A0">"zone"</span>, StringType())<span style="color: #666">.</span>add(<span style="color: #4070A0">"trip_km"</span>, DoubleType())
+<span style="color:#9aa0a6">36</span>                   <span style="color: #666">.</span>add(<span style="color: #4070A0">"timestamp"</span>, StringType()))
+<span style="color:#9aa0a6">37</span>  
+<span style="color:#9aa0a6">38</span>  
+<span style="color:#9aa0a6">39</span>  <span style="color: #007020; font-weight: bold">def</span><span style="color: #BBB"> </span><span style="color: #06287E">read_topic</span>(topic, schema):
+<span style="color:#9aa0a6">40</span>      <span style="color: #007020; font-weight: bold">return</span> (spark<span style="color: #666">.</span>readStream<span style="color: #666">.</span>format(<span style="color: #4070A0">"kafka"</span>)
+<span style="color:#9aa0a6">41</span>              <span style="color: #666">.</span>option(<span style="color: #4070A0">"kafka.bootstrap.servers"</span>, BOOTSTRAP)
+<span style="color:#9aa0a6">42</span>              <span style="color: #666">.</span>option(<span style="color: #4070A0">"subscribe"</span>, topic)
+<span style="color:#9aa0a6">43</span>              <span style="color: #666">.</span>option(<span style="color: #4070A0">"startingOffsets"</span>, <span style="color: #4070A0">"latest"</span>)
+<span style="color:#9aa0a6">44</span>              <span style="color: #666">.</span>load()
+<span style="color:#9aa0a6">45</span>              <span style="color: #666">.</span>select(F<span style="color: #666">.</span>from_json(F<span style="color: #666">.</span>col(<span style="color: #4070A0">"value"</span>)<span style="color: #666">.</span>cast(<span style="color: #4070A0">"string"</span>), schema)<span style="color: #666">.</span>alias(<span style="color: #4070A0">"d"</span>))
+<span style="color:#9aa0a6">46</span>              <span style="color: #666">.</span>select(<span style="color: #4070A0">"d.*"</span>)
+<span style="color:#9aa0a6">47</span>              <span style="color: #666">.</span>withColumn(<span style="color: #4070A0">"ts"</span>, F<span style="color: #666">.</span>to_timestamp(<span style="color: #4070A0">"timestamp"</span>)))
+<span style="color:#9aa0a6">48</span>  
+<span style="color:#9aa0a6">49</span>  
+<span style="color:#9aa0a6">50</span>  taxis <span style="color: #666">=</span> read_topic(<span style="color: #4070A0">"taxi-locations"</span>, taxi_schema)</pre>

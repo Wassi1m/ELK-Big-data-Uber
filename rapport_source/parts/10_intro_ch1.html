@@ -1,0 +1,95 @@
+@@SECTION Introduction générale
+<p>Les plateformes de transport à la demande, comme Uber ou Bolt, reposent sur une donnée
+centrale : la position des véhicules et des clients, mise à jour en continu. Chaque véhicule
+envoie sa position toutes les quelques secondes ; à l'échelle d'une ville, cela représente des
+millions d'événements par jour.</p>
+<p>Traiter ces flux au fil de l'eau dépasse les capacités d'une base de données relationnelle
+classique. Il faut une architecture capable d'ingérer, de stocker, d'indexer et de visualiser des
+données géolocalisées avec une latence de quelques secondes, tout en conservant l'historique
+pour l'analyse.</p>
+<p>C'est dans ce cadre que s'inscrit notre projet. Il consiste à construire une chaîne Big Data
+complète, appliquée au cas d'une flotte de taxis à Tunis, puis à en mesurer les performances.
+Elle s'appuie sur des outils open source reconnus : Apache Kafka pour le transport des flux, la suite
+ELK (Elasticsearch, Logstash, Kibana) pour le stockage et la visualisation, et Apache Spark pour
+le calcul des statistiques par zone et l'analyse de l'historique.</p>
+<p>Ce rapport est organisé en six chapitres :</p>
+<ul>
+<li>le <b>premier chapitre</b> présente le cadre général du projet, sa problématique, ses objectifs et la méthodologie adoptée ;</li>
+<li>le <b>deuxième chapitre</b> dresse l'état de l'art et compare les technologies disponibles pour chaque couche de l'architecture ;</li>
+<li>le <b>troisième chapitre</b> spécifie les acteurs, les besoins fonctionnels et non fonctionnels et les cas d'utilisation ;</li>
+<li>le <b>quatrième chapitre</b> détaille la conception : architecture logique et physique, modèle des flux et des données, diagrammes UML ;</li>
+<li>le <b>cinquième chapitre</b> décrit la réalisation de chaque composant, illustrée par des extraits de code et des captures d'écran ;</li>
+<li>le <b>sixième chapitre</b> présente les tests de validation et l'évaluation expérimentale de l'architecture : latence, débit, montée en charge et ressources.</li>
+</ul>
+<p>Une conclusion générale résume les résultats obtenus et ouvre des perspectives d'évolution.</p>
+
+@@CHAPTER 1 | Cadre général du projet | Introduction; Présentation du projet; Contexte du projet; Problématique; Objectifs du projet; Méthodologie de travail; Conclusion
+<h2>Introduction</h2>
+<p>Ce chapitre situe notre projet : son cadre académique, le contexte du transport à la demande, la
+problématique traitée, les objectifs fixés et la démarche suivie.</p>
+
+<h2>Présentation du projet</h2>
+<p>Ce projet est réalisé dans le cadre du module Big Data de notre formation de 3<sup>e</sup> cycle à l'IT
+Business School (ITBS). Il s'intitule : <i>« Étude et évaluation d'une architecture Big Data pour le
+traitement et l'analyse en temps réel des données GPS de véhicules »</i>.</p>
+<p>Le cas d'étude, baptisé <b>Uber Tunis</b>, simule une plateforme de taxis à la demande sur le Grand
+Tunis. Le système suit en temps réel la position des taxis, les demandes des clients et l'état de
+chaque zone de la ville : taxis disponibles, taxis occupés et clients en attente. Six zones sont
+couvertes : Centre-ville, Lac, La Marsa, Ariana, Bardo et Ben Arous.</p>
+
+<h2>Contexte du projet</h2>
+<p>Le marché du transport à la demande a profondément changé la mobilité urbaine. Sa valeur
+repose sur trois capacités : localiser chaque véhicule en continu, affecter rapidement un
+véhicule à un client, et piloter l'offre selon la demande par zone.</p>
+<p>Ces capacités produisent un volume élevé de données géolocalisées, à forte vélocité et de
+formats variés : ce sont les caractéristiques du Big Data. Le projet s'inscrit aussi dans un
+objectif plus large : relier ces données temps réel à un ERP (Odoo) pour la gestion de flotte.</p>
+
+<h2>Problématique</h2>
+<p>Un opérateur de taxis a besoin de savoir, à chaque instant, où sont ses véhicules, lesquels sont
+libres, où les clients attendent et quelles zones manquent de taxis. Les systèmes classiques,
+fondés sur une base relationnelle interrogée périodiquement, présentent trois limites :</p>
+<ul>
+<li>ils supportent mal l'écriture continue de milliers de positions par minute ;</li>
+<li>les requêtes géographiques sur de gros volumes y sont lentes ;</li>
+<li>ils ne séparent pas le traitement temps réel de l'analyse historique.</li>
+</ul>
+<div class="question">Quelle architecture Big Data permet d'ingérer, de stocker, d'analyser et de visualiser en
+temps réel les données GPS d'une flotte de véhicules, et quelles sont ses performances ?</div>
+
+<h2>Objectifs du projet</h2>
+<ol>
+<li>Simuler un flux réaliste de positions GPS de taxis et de demandes clients sur Tunis.</li>
+<li>Ingérer ces flux de façon fiable et scalable avec Apache Kafka.</li>
+<li>Transformer et indexer les données, avec un format géographique (<code>geo_point</code>), dans Elasticsearch.</li>
+<li>Visualiser l'activité en temps réel : carte des taxis et des clients, indicateurs clés, statistiques par zone.</li>
+<li>Calculer en continu l'offre et la demande par zone avec Spark Structured Streaming, et analyser l'historique avec Spark : zones les plus demandées, temps d'attente, taux d'annulation.</li>
+<li>Évaluer l'architecture : latence, débit, montée en charge et consommation de ressources.</li>
+</ol>
+
+<h2>Méthodologie de travail</h2>
+<p>Nous avons suivi une démarche itérative inspirée de Scrum, découpée en livraisons courtes,
+chacune ajoutant une brique testée à la chaîne :</p>
+<ol>
+<li><b>Étude</b> : analyse du besoin, état de l'art et rédaction du cahier des charges.</li>
+<li><b>Infrastructure</b> : déploiement des services avec Docker Compose (Zookeeper, Kafka, Kafka UI, Elasticsearch, Logstash, Kibana, Jupyter/PySpark).</li>
+<li><b>Génération des données</b> : développement du simulateur en Python.</li>
+<li><b>Ingestion et indexation</b> : pipeline Kafka → Logstash → Elasticsearch.</li>
+<li><b>Traitement</b> : statistiques par zone avec Spark Structured Streaming, puis analyse de l'historique.</li>
+<li><b>Visualisation</b> : carte et tableau de bord Kibana, créés et sauvegardés par script.</li>
+<li><b>Évaluation</b> : tests de validation, mesures de performance et rédaction du rapport.</li>
+</ol>
+<p>La {{fig:pipeline}} présente la chaîne de traitement mise en place.</p>
+<figure data-key="pipeline"><img src="img/fig_pipeline.svg" style="width:100%"><figcaption>Pipeline de données du projet Uber Tunis</figcaption></figure>
+<p>Le simulateur publie les événements dans Kafka ; Logstash lit les topics, convertit les
+coordonnées en <code>geo_point</code> et les indexe dans Elasticsearch ; Kibana affiche le temps réel.
+Spark lit les mêmes topics pour produire les statistiques par zone, qu'il réécrit dans Kafka, et
+relit l'historique pour les analyses.</p>
+<p>La {{fig:gantt}} résume le déroulement du projet. Les dates des tâches de développement
+correspondent à celles des commits du dépôt Git.</p>
+<figure data-key="gantt"><img src="img/fig_gantt.svg" style="width:100%"><figcaption>Planning de réalisation du projet</figcaption></figure>
+
+<h2>Conclusion</h2>
+<p>Ce chapitre a posé le cadre du projet : un besoin de suivi temps réel d'une flotte de taxis, que les
+architectures classiques couvrent mal. Le chapitre suivant compare les solutions et technologies
+capables d'y répondre.</p>

@@ -1,0 +1,198 @@
+@@CHAPTER 4 | Conception de l'architecture | Introduction; Architecture globale; Conception des flux de données; Conception du stockage; Conception détaillée du simulateur; Conception du traitement Spark; Conception de la restitution; Conclusion
+<h2>Introduction</h2>
+<p>Ce chapitre traduit les besoins du chapitre 3 en une architecture concrète. Il présente
+successivement l'architecture logique et physique, la conception des flux Kafka et des index
+Elasticsearch, la modélisation UML du simulateur, la conception des traitements Spark et celle du
+tableau de bord.</p>
+
+<h2>Architecture globale</h2>
+<h3>Architecture logique</h3>
+<p>L'architecture est organisée en cinq couches (voir {{fig:layers}}). Chaque couche ne communique
+qu'avec ses voisines, et Kafka sert de point de découplage entre la production et la consommation
+des données.</p>
+<figure data-key="layers"><img src="img/fig_layers.svg" style="width:100%"><figcaption>Architecture logique en couches</figcaption></figure>
+<ul>
+<li><b>Source</b> : le simulateur joue le rôle des applications mobiles des chauffeurs et des clients.</li>
+<li><b>Ingestion</b> : Kafka reçoit tous les événements et les conserve dans des topics durables ; Zookeeper gère les métadonnées du broker ; Kafka UI permet de les inspecter.</li>
+<li><b>Traitement</b> : Logstash transforme les messages pour l'indexation ; Spark Structured Streaming agrège les flux par zone ; Spark en mode batch analyse l'historique.</li>
+<li><b>Stockage</b> : Elasticsearch conserve à la fois l'état courant (index <i>-live</i>) et l'historique (index <i>-history</i>).</li>
+<li><b>Restitution</b> : Kibana interroge Elasticsearch et affiche la carte et les graphiques.</li>
+</ul>
+<p>Le choix d'écrire les agrégats de Spark dans un topic Kafka (<code>zone-stats</code>), plutôt que directement
+dans Elasticsearch, garde un seul chemin d'indexation (Logstash) et permet à d'autres
+consommateurs, comme un futur connecteur ERP, de lire ces agrégats.</p>
+
+<h3>Architecture physique</h3>
+<p>La {{fig:deploy}} montre le déploiement. Les sept services tournent dans des conteneurs Docker
+reliés par un réseau privé créé par Docker Compose. Le simulateur s'exécute sur la machine hôte,
+dans un environnement virtuel Python.</p>
+<figure data-key="deploy"><img src="img/fig_deploy.svg" style="width:100%"><figcaption>Architecture physique de déploiement</figcaption></figure>
+<p>Kafka expose deux points d'écoute (<i>listeners</i>) [[confluent]] : <code>INTERNAL://kafka:29092</code> pour les conteneurs
+(Logstash, Spark, Kafka UI) et <code>EXTERNAL://localhost:9092</code> pour le simulateur, qui tourne hors du
+réseau Docker. Sans cette séparation, le broker renverrait aux clients une adresse injoignable depuis
+l'un ou l'autre côté. Les données d'Elasticsearch sont placées dans le volume nommé <code>es-data</code>,
+qui survit à l'arrêt et à la recréation des conteneurs.</p>
+
+<h2>Conception des flux de données</h2>
+<h3>Topics Kafka</h3>
+<p>Trois topics transportent les événements, au format JSON ({{tab:topics}}).</p>
+<div class="tbl" data-cap="Topics Kafka" data-key="topics">
+<table>
+<tr><th style="width:17%">Topic</th><th style="width:20%">Producteur</th><th style="width:13%">Clé</th><th style="width:22%">Fréquence</th><th>Consommateurs</th></tr>
+<tr><td>taxi-locations</td><td>Simulateur</td><td>taxi_id</td><td>1 message par taxi et par seconde</td><td>Logstash, Spark Streaming</td></tr>
+<tr><td>client-requests</td><td>Simulateur</td><td>request_id</td><td>1 message par demande active et par seconde</td><td>Logstash, Spark Streaming</td></tr>
+<tr><td>zone-stats</td><td>Spark Streaming</td><td>zone</td><td>À chaque micro-lot (fenêtres de 30 s)</td><td>Logstash</td></tr>
+</table></div>
+<p>La <b>clé</b> de chaque message détermine sa partition : tous les messages d'un même taxi, ou
+d'une même demande, arrivent dans la même partition et sont donc lus dans l'ordre de leur
+production [[kafkadoc]]. C'est ce qui garantit que l'état « dernier connu » d'un taxi est bien le plus récent.</p>
+
+<h3>Format des messages</h3>
+<p>Chaque événement est un document JSON autonome, horodaté en UTC au format ISO 8601.
+La {{fig:json}} donne un exemple de chaque type de message.</p>
+<figure class="code" data-key="json">
+<div class="two">
+<pre><span class="c">// taxi-locations (clé : TX-007)</span>
+{
+  <span class="s">"taxi_id"</span>: "TX-007",
+  <span class="s">"driver"</span>: "Karim",
+  <span class="s">"lat"</span>: 36.80412, <span class="s">"lon"</span>: 10.18733,
+  <span class="s">"status"</span>: "to_pickup",
+  <span class="s">"speed_kmh"</span>: 38.4,
+  <span class="s">"zone"</span>: "Centre-ville",
+  <span class="s">"request_id"</span>: "3f9c1a2b",
+  <span class="s">"timestamp"</span>: "2026-12-01T18:42:07.512+00:00"
+}
+
+<span class="c">// zone-stats (clé : Lac), produit par Spark</span>
+{
+  <span class="s">"zone"</span>: "Lac",
+  <span class="s">"taxis_available"</span>: 2, <span class="s">"taxis_busy"</span>: 9,
+  <span class="s">"type"</span>: "taxis",
+  <span class="s">"timestamp"</span>: "2026-12-01T18:42:30+00:00"
+}</pre>
+<pre><span class="c">// client-requests (clé : 3f9c1a2b)</span>
+{
+  <span class="s">"request_id"</span>: "3f9c1a2b",
+  <span class="s">"client_id"</span>: "CL-0412",
+  <span class="s">"lat"</span>: 36.80231, <span class="s">"lon"</span>: 10.17904,
+  <span class="s">"pickup_lat"</span>: 36.80231, <span class="s">"pickup_lon"</span>: 10.17904,
+  <span class="s">"dropoff_lat"</span>: 36.83975, <span class="s">"dropoff_lon"</span>: 10.24418,
+  <span class="s">"status"</span>: "assigned",
+  <span class="s">"taxi_id"</span>: "TX-007",
+  <span class="s">"zone"</span>: "Centre-ville",
+  <span class="s">"trip_km"</span>: 7.25,
+  <span class="s">"timestamp"</span>: "2026-12-01T18:42:07.513+00:00"
+}</pre>
+</div>
+<figcaption>Exemples de messages JSON publiés dans Kafka</figcaption></figure>
+<p>Les champs <code>lat</code>/<code>lon</code> d'une demande suivent la position du client : ils valent le point de prise
+en charge tant que le client attend, puis la position du taxi pendant la course.</p>
+
+<h2>Conception du stockage</h2>
+<h3>Index Elasticsearch</h3>
+<p>Pour chaque flux, Logstash écrit dans deux index aux rôles distincts ({{tab:index}}) :</p>
+<div class="tbl" data-cap="Index Elasticsearch" data-key="index">
+<table>
+<tr><th style="width:25%">Index</th><th style="width:22%">Identifiant du document</th><th style="width:25%">Contenu</th><th>Usage</th></tr>
+<tr><td>taxi-locations-live</td><td>taxi_id (écrasement)</td><td>Dernière position de chaque taxi</td><td>Carte temps réel, statut des taxis</td></tr>
+<tr><td>taxi-locations-history</td><td>Automatique (ajout)</td><td>Toutes les positions</td><td>Vitesse dans le temps, carte de chaleur</td></tr>
+<tr><td>client-requests-live</td><td>request_id (écrasement)</td><td>Dernier état de chaque demande</td><td>Clients sur la carte, statut des demandes</td></tr>
+<tr><td>client-requests-history</td><td>Automatique (ajout)</td><td>Tous les changements d'état</td><td>Zones demandées, analyse Spark</td></tr>
+<tr><td>zone-stats</td><td>Automatique (ajout)</td><td>Agrégats Spark par zone et fenêtre</td><td>Offre et demande par zone</td></tr>
+</table></div>
+<p>L'index <i>-live</i> utilise l'identifiant métier comme <code>_id</code> : chaque nouvelle position remplace la
+précédente. Il contient donc exactement un document par taxi (40 par défaut), ce qui rend la carte
+instantanée quel que soit le volume de l'historique. L'index <i>-history</i> ajoute un document par
+événement et sert aux analyses dans le temps. C'est une application directe du principe Lambda :
+une vue « courante » et une vue « historique » alimentées par le même flux.</p>
+
+<h3>Mapping des champs</h3>
+<p>Un modèle d'index (<i>index template</i>) nommé <code>uber-geo</code> s'applique automatiquement à tout index
+dont le nom correspond à <code>taxi-locations-*</code>, <code>client-requests-*</code> ou <code>zone-stats</code>. Il fixe le type des
+champs clés avant l'arrivée du premier document ({{tab:mapping}}).</p>
+<div class="tbl" data-cap="Mapping des champs principaux" data-key="mapping">
+<table>
+<tr><th style="width:36%">Champs</th><th style="width:16%">Type</th><th>Justification</th></tr>
+<tr><td>location, pickup_location, dropoff_location</td><td>geo_point</td><td>Affichage sur carte, agrégations géographiques (grille, carte de chaleur)</td></tr>
+<tr><td>status, zone, taxi_id, request_id, client_id, driver</td><td>keyword</td><td>Valeurs exactes : filtres, agrégations <i>terms</i>, comptage distinct</td></tr>
+<tr><td>@timestamp</td><td>date</td><td>Filtre temporel de Kibana et histogrammes</td></tr>
+<tr><td>speed_kmh, trip_km, compteurs zone-stats</td><td>float / long (dynamique)</td><td>Moyennes et sommes</td></tr>
+</table></div>
+<p>Sans ce modèle, Elasticsearch déduirait un type <code>text</code> pour <code>location</code> (une chaîne « lat,lon ») et la
+carte serait impossible. Le nombre de réplicas est fixé à 0, car le déploiement ne compte qu'un nœud.</p>
+
+<h2>Conception détaillée du simulateur</h2>
+<h3>Diagramme de classes</h3>
+<p>Le simulateur est écrit en Python sous forme de fonctions et de dictionnaires ; la {{fig:classes}}
+en donne une vue conceptuelle orientée objet.</p>
+<figure data-key="classes"><img src="img/fig_classes.svg" style="width:100%"><figcaption>Diagramme de classes conceptuel du simulateur</figcaption></figure>
+<p>Les zones sont pondérées (35, 25, 15, 10, 8 et 7 %) pour que le Centre-ville et le Lac concentrent
+la demande, comme dans une ville réelle. Un point aléatoire est tiré autour du centre de la zone
+avec un écart-type de 0,008° (environ 900 m). La zone d'un point est celle dont le centre est le plus proche.</p>
+
+<h3>Diagrammes d'états-transitions</h3>
+<p>Un taxi et une demande sont deux automates synchronisés par l'attribution ({{fig:state_taxi}} et {{fig:state_client}}).</p>
+<figure data-key="state_taxi"><img src="img/fig_state_taxi.svg" style="width:100%"><figcaption>Diagramme d'états-transitions d'un taxi</figcaption></figure>
+<figure data-key="state_client"><img src="img/fig_state_client.svg" style="width:100%"><figcaption>Diagramme d'états-transitions d'une demande client</figcaption></figure>
+
+<h3>Diagrammes de séquence</h3>
+<p>La {{fig:seq_dispatch}} décrit l'attribution d'une course. Le simulateur choisit, parmi les taxis
+libres, celui qui minimise la distance de Haversine au point de prise en charge (algorithme glouton,
+demande par demande).</p>
+<figure data-key="seq_dispatch"><img src="img/fig_seq_dispatch.svg" style="width:100%"><figcaption>Diagramme de séquence « Attribuer une course »</figcaption></figure>
+<p>La {{fig:seq_position}} suit une position GPS de sa production à son affichage.</p>
+<figure data-key="seq_position"><img src="img/fig_seq_position.svg" style="width:100%"><figcaption>Diagramme de séquence « Publier et indexer une position »</figcaption></figure>
+
+<h2>Conception du traitement Spark</h2>
+<h3>Statistiques par zone en flux continu</h3>
+<p>Le traitement en flux s'appuie sur Spark Structured Streaming [[structured, sparkdoc]], qui exprime un calcul
+continu comme une requête sur une table infinie. Deux requêtes lisent les topics <code>taxi-locations</code>
+et <code>client-requests</code> et regroupent les événements par <b>fenêtre fixe de 30 secondes</b> et par
+zone ({{fig:windows}}).</p>
+<figure data-key="windows"><img src="img/fig_windows.svg" style="width:100%"><figcaption>Fenêtrage du traitement Spark Structured Streaming</figcaption></figure>
+<ul>
+<li>Le <b>temps d'événement</b> (champ <code>timestamp</code> du message) est utilisé, et non l'heure d'arrivée : un message retardé est compté dans la bonne fenêtre.</li>
+<li>Un <b>filigrane</b> (<i>watermark</i>) d'une minute borne l'attente des retardataires et permet à Spark de libérer l'état des anciennes fenêtres.</li>
+<li>Comme chaque taxi émet une position par seconde, un simple comptage surestimerait la flotte : on compte les <b>identifiants distincts</b> (<code>approx_count_distinct</code>) de taxis libres, de taxis occupés, de clients en attente et de courses terminées ou annulées.</li>
+<li>Le mode de sortie <b>update</b> n'émet que les lignes modifiées à chaque micro-lot ; elles sont sérialisées en JSON et écrites dans le topic <code>zone-stats</code>, avec un point de reprise (<i>checkpoint</i>) par requête.</li>
+</ul>
+
+<h3>Analyse de l'historique</h3>
+<p>L'analyse batch lit l'index <code>client-requests-history</code> et reconstitue, pour chaque demande, sa
+chronologie : première apparition (<i>waiting</i>), attribution, prise en charge et état final. On en
+déduit par zone :</p>
+<ul>
+<li>le nombre de demandes et la part de chaque zone ;</li>
+<li>le temps d'attente avant attribution et avant prise en charge ;</li>
+<li>le taux d'annulation ;</li>
+<li>la distance moyenne des courses ;</li>
+<li>l'activité par tranche horaire.</li>
+</ul>
+
+<h2>Conception de la restitution</h2>
+<p>Le tableau de bord « Uber Tunis — Suivi temps réel » réunit treize panneaux sur un seul écran,
+rafraîchi toutes les 5 secondes sur une période glissante de 15 minutes ({{tab:panels}}).</p>
+<div class="tbl" data-cap="Panneaux du tableau de bord Kibana" data-key="panels">
+<table>
+<tr><th style="width:36%">Panneau</th><th style="width:20%">Type</th><th style="width:24%">Source</th><th>Besoin</th></tr>
+<tr><td>Taxis actifs ; demandes en cours</td><td>Indicateur</td><td>-live</td><td>BF9</td></tr>
+<tr><td>Vitesse moyenne ; distance moyenne d'une course</td><td>Indicateur</td><td>taxis-live, clients-history</td><td>BF9</td></tr>
+<tr><td>Carte temps réel (taxis, clients, densité)</td><td>Carte (Maps)</td><td>-live, taxis-history</td><td>BF8</td></tr>
+<tr><td>Statut des taxis ; statut des demandes</td><td>Anneau</td><td>-live</td><td>BF10</td></tr>
+<tr><td>Demandes clients dans le temps</td><td>Barres empilées</td><td>clients-history</td><td>BF10</td></tr>
+<tr><td>Vitesse moyenne des taxis dans le temps</td><td>Courbe</td><td>taxis-history</td><td>BF10</td></tr>
+<tr><td>Taxis disponibles / occupés par zone</td><td>Barres</td><td>zone-stats</td><td>BF7, BF10</td></tr>
+<tr><td>Clients en attente par zone</td><td>Barres horizontales</td><td>zone-stats</td><td>BF7, BF10</td></tr>
+<tr><td>Zones les plus demandées</td><td>Barres horizontales</td><td>clients-history</td><td>BF10</td></tr>
+<tr><td>Courses terminées / annulées par zone</td><td>Barres empilées</td><td>zone-stats</td><td>BF7, BF10</td></tr>
+</table></div>
+<p>La carte superpose trois couches : les taxis (position actuelle, couleur selon le statut), les clients
+(point de prise en charge) et une carte de chaleur de l'historique des positions, masquée par défaut.
+Tous les objets Kibana sont décrits dans un script Python et créés par l'API <i>saved objects</i>, ce qui rend
+le tableau de bord reproductible et versionnable.</p>
+
+<h2>Conclusion</h2>
+<p>Ce chapitre a défini une architecture en cinq couches, découplée par Kafka, avec un double
+stockage courant/historique dans Elasticsearch et un traitement par fenêtres temporelles dans
+Spark. Le chapitre suivant décrit sa mise en œuvre.</p>

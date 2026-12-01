@@ -1,0 +1,225 @@
+/* ===================================================================
+   Rapport Uber Tunis — feuille de style (WeasyPrint)
+   Normes : A4, Times 12 pt, interligne 1,5, texte justifié,
+   pages liminaires en chiffres romains, corps en chiffres arabes.
+   =================================================================== */
+
+:root {
+  --navy: #1F3864;
+  --blue: #2E5597;
+  --line: #8EA0C0;
+  --soft: #EEF2F8;
+  --ink:  #1a1a1a;
+  --mute: #555;
+}
+
+@page {
+  size: A4;
+  margin: 2.5cm 2cm 2.3cm 2.5cm;
+  @top-left {
+    content: "Projet Big Data"; width: 2.6cm;
+    font: bold 8.5pt "Liberation Serif", serif; color: white; background: #1F3864;
+    text-align: center; vertical-align: middle; height: 13pt; margin-top: 1.3cm;
+  }
+  @top-center {
+    content: string(runhead); width: 11.3cm;
+    font: 8.5pt "Liberation Serif", serif; color: #333; text-align: left;
+    padding-left: 7pt; vertical-align: middle; height: 13pt; margin-top: 1.3cm;
+    border-bottom: 0.8pt solid #8EA0C0;
+  }
+  @top-right { content: ""; width: 2.6cm; height: 13pt; margin-top: 1.3cm; border-bottom: 0.8pt solid #8EA0C0; }
+  @bottom-right {
+    content: counter(page, lower-roman);
+    font: 9pt "Liberation Serif", serif; color: #333;
+  }
+}
+@page body   { @bottom-right { content: counter(page); } }
+@page :nth(1 of front) { counter-reset: page 1; }
+@page :nth(1 of body)  { counter-reset: page 1; }
+@page cover {
+  margin: 1.2cm;
+  @top-left { content: none; background: none; }
+  @top-center { content: none; border: none; }
+  @top-right { content: none; border: none; }
+  @bottom-right { content: none; }
+}
+@page back {
+  margin: 1.6cm 2cm;
+  @top-left { content: none; background: none; }
+  @top-center { content: none; border: none; }
+  @top-right { content: none; border: none; }
+  @bottom-right { content: none; }
+}
+@page chapter {
+  @bottom-right { content: counter(page); }
+}
+
+html { font-family: "Liberation Serif", "Times New Roman", serif; font-size: 12pt; color: var(--ink); }
+body { margin: 0; line-height: 1.5; }
+p { margin: 0 0 8pt; text-align: justify; hyphens: auto; orphans: 3; widows: 3; }
+.front { page: front; }
+.bodymatter { page: body; }
+.runhead { string-set: runhead content(); height: 0; overflow: hidden; font-size: 0; line-height: 0; margin: 0; }
+
+/* ---------------- Titres ---------------- */
+h1, h2, h3, h4 { font-weight: bold; color: var(--navy); line-height: 1.25; break-after: avoid; }
+h1.fm {               /* titres des pages liminaires et parties non numérotées */
+  break-before: page; text-align: center; font-weight: normal;
+  font-size: 21pt; margin: 0 0 18pt; color: var(--navy);
+}
+h1.fm.left { text-align: left; font-weight: bold; font-size: 18pt; }
+section.chapter-page {
+  break-before: page; break-after: page;
+  height: 22cm; display: flex; flex-direction: column; justify-content: center; align-items: center;
+}
+section.chapter-page .num {
+  font-size: 26pt; font-weight: bold; color: var(--navy);
+  border-bottom: 2pt solid var(--navy); padding-bottom: 2pt; margin-bottom: 14pt;
+}
+section.chapter-page h1 { font-size: 19pt; font-weight: normal; text-align: center; margin: 0; max-width: 13cm; }
+section.chapter-page .plan {
+  margin-top: 34pt; font-size: 10.5pt; color: #333; border-top: 0.6pt solid var(--line);
+  border-bottom: 0.6pt solid var(--line); padding: 8pt 0; width: 11cm;
+}
+section.chapter-page .plan b { color: var(--navy); }
+h2 { font-size: 14pt; margin: 16pt 0 6pt; }
+h3 { font-size: 12.5pt; color: var(--blue); margin: 12pt 0 5pt 12pt; }
+h4 { font-size: 12pt; font-style: italic; color: #222; margin: 8pt 0 4pt 22pt; }
+.chapstart { break-before: page; }
+
+/* ---------------- Listes ---------------- */
+ul, ol { margin: 0 0 8pt; padding-left: 26pt; }
+li { margin-bottom: 3pt; text-align: justify; }
+ul li::marker { color: var(--navy); }
+
+/* ---------------- Encadrés ---------------- */
+.question {
+  background: var(--soft); border-left: 3.5pt solid var(--navy);
+  padding: 7pt 12pt; margin: 10pt 0 12pt; font-weight: bold; font-style: italic;
+}
+.note {
+  background: #F6F7F9; border: 0.6pt solid #C9D1DF; border-left: 3pt solid var(--blue);
+  padding: 6pt 10pt; margin: 8pt 0 12pt; font-size: 11pt;
+}
+.result {
+  background: #F2F7F2; border: 0.6pt solid #BFD5BF; border-left: 3pt solid #3C7A3C;
+  padding: 6pt 10pt; margin: 8pt 0 12pt; font-size: 11pt;
+}
+
+/* ---------------- Tableaux ---------------- */
+.tbl { margin: 8pt 0 14pt; break-inside: avoid; }
+.tbl .cap {
+  text-align: center; font-style: italic; font-size: 10.5pt; margin-bottom: 4pt;
+  break-after: avoid;
+}
+table { width: 100%; border-collapse: collapse; font-size: 10pt; line-height: 1.3; }
+th {
+  background: var(--navy); color: white; text-align: left; padding: 4pt 6pt;
+  font-weight: bold; border: 0.6pt solid var(--navy);
+}
+td { padding: 4pt 6pt; border: 0.6pt solid #B8C2D3; vertical-align: top; text-align: left; }
+tr:nth-child(even) td { background: #F3F6FA; }
+tr { break-inside: avoid; }
+td.num, th.num { text-align: right; }
+td.c, th.c { text-align: center; }
+.ok { color: #2E6B2E; font-weight: bold; }
+.ko { color: #A02020; font-weight: bold; }
+.part { color: #9A6A00; font-weight: bold; }
+
+/* ---------------- Figures ---------------- */
+figure { margin: 10pt 0 14pt; text-align: center; break-inside: avoid; }
+figure img { max-width: 100%; }
+figure svg { max-width: 100%; height: auto; }
+figure img.border, figure img.shot { border: 0.6pt solid #B8C2D3; }
+figcaption { font-style: italic; font-size: 10.5pt; margin-top: 5pt; text-align: center; }
+
+/* ---------------- Code ---------------- */
+pre {
+  font-family: "DejaVu Sans Mono", monospace; font-size: 7.9pt; line-height: 1.35;
+  background: #F6F8FA; border: 0.6pt solid #D0D7DE; border-left: 3pt solid var(--blue);
+  padding: 6pt 9pt; margin: 0; white-space: pre-wrap; text-align: left;
+}
+pre.term { background: #1E1E2A; color: #DADDE6; border-color: #1E1E2A; border-left-color: #5B7FC4; }
+pre.term .p { color: #8CC08C; }
+pre .k { color: #7A2E9A; font-weight: bold; }
+pre .s { color: #1F6F43; }
+pre .c { color: #6A737D; font-style: italic; }
+figure.code { text-align: left; }
+code { font-family: "DejaVu Sans Mono", monospace; font-size: 9.5pt; background: #F1F3F6; padding: 0 2pt; }
+
+/* ---------------- Table des matières / listes ---------------- */
+.toc { font-size: 11pt; line-height: 1.45; }
+.toc a { color: inherit; text-decoration: none; }
+.toc a::after { content: leader('.') target-counter(attr(href), page); }
+.toc .l0 { font-weight: bold; margin-top: 8pt; }
+.toc .l1 { margin-left: 14pt; }
+.toc .l2 { margin-left: 32pt; font-size: 10.5pt; }
+.lof { font-size: 11pt; line-height: 1.5; }
+.lof a { color: inherit; text-decoration: none; }
+.lof a::after { content: leader('.') target-counter(attr(href), page); }
+.lof div { margin-bottom: 2pt; }
+a { color: var(--blue); text-decoration: none; }
+.cite { color: var(--blue); }
+
+/* ---------------- Abréviations ---------------- */
+table.abbr { font-size: 11pt; width: 85%; }
+table.abbr td { border: none; padding: 2.5pt 4pt; background: none !important; }
+table.abbr td:first-child { font-weight: bold; width: 26%; color: var(--navy); }
+
+/* ---------------- Bibliographie ---------------- */
+ol.biblio { padding-left: 0; list-style: none; font-size: 11pt; }
+ol.biblio li { margin-bottom: 6pt; padding-left: 30pt; text-indent: -30pt; text-align: left; }
+ol.biblio .ref { color: var(--navy); font-weight: bold; display: inline-block; width: 30pt; text-indent: 0; }
+
+/* ---------------- Page de garde ---------------- */
+.cover {
+  page: cover; border: 1.5pt solid var(--navy); outline: 0.5pt solid var(--navy); outline-offset: 3pt;
+  height: 26.6cm; padding: 0.9cm 1.1cm; box-sizing: border-box; position: relative;
+  text-align: center; line-height: 1.3;
+}
+.cover .top { display: flex; justify-content: space-between; font-size: 10.5pt; font-weight: bold; }
+.cover .top div { width: 48%; }
+.cover .top .rep { text-align: center; }
+.cover .top .school { text-align: center; }
+.cover .top .school .big { font-size: 15pt; color: var(--navy); letter-spacing: 1pt; }
+.cover hr { border: none; border-top: 1pt solid var(--navy); margin: 12pt 2cm; }
+.cover .kind { margin-top: 1.4cm; font-size: 30pt; font-weight: bold; color: var(--navy); letter-spacing: 2pt; }
+.cover .module { font-size: 13pt; font-weight: bold; margin-top: 6pt; }
+.cover .vue { font-size: 11pt; font-style: italic; margin-top: 4pt; color: #333; }
+.cover .titlebox {
+  margin: 1.1cm 0.8cm 0; border: 1pt solid #222; padding: 14pt 16pt;
+  box-shadow: 6pt 6pt 0 #B8B8B8;
+}
+.cover .titlebox .t { font-size: 16.5pt; font-weight: bold; line-height: 1.35; }
+.cover .titlebox .s { font-size: 11pt; font-style: italic; margin-top: 8pt; }
+.cover .people { margin: 1.4cm auto 0; width: 11cm; text-align: left; font-size: 12.5pt; }
+.cover .people table { font-size: 12.5pt; width: 100%; }
+.cover .people td { border: none; background: none !important; padding: 3pt 4pt; }
+.cover .people td.lab { font-weight: bold; text-decoration: underline; width: 42%; }
+.cover .people td.val { font-weight: bold; }
+.cover .year { position: absolute; bottom: 1cm; left: 0; right: 0; font-weight: bold; font-size: 12pt; }
+
+/* ---------------- Dédicaces ---------------- */
+.dedi { border: 0.8pt solid #B8C2D3; padding: 18pt 26pt; margin-top: 30pt; font-style: italic; text-align: center; }
+.dedi p { text-align: center; }
+.dedi .sig { text-align: right; margin-top: 14pt; }
+
+/* ---------------- 4e de couverture ---------------- */
+.backcover { page: back; break-before: page; font-size: 11pt; line-height: 1.4; }
+.backcover .bt { font-weight: bold; margin: 0 0 4pt; color: var(--navy); font-size: 13pt; }
+.backcover .blk { border-top: 1pt solid var(--navy); padding: 8pt 0 10pt; }
+.backcover p { margin-bottom: 4pt; }
+.backcover .ar { direction: rtl; text-align: right; font-family: "Noto Naskh Arabic", "DejaVu Sans", serif; font-size: 12pt; line-height: 1.7; }
+.backcover .ar .bt { text-align: right; font-family: "Noto Naskh Arabic", serif; }
+
+/* ---------------- Utilitaires ---------------- */
+.small { font-size: 10.5pt; }
+.center { text-align: center; }
+.nobreak { break-inside: avoid; }
+.pb { break-before: page; }
+.two { display: flex; gap: 10pt; justify-content: space-between; align-items: flex-start; }
+.two > figure { flex: 1; margin-top: 0; }
+.kpi { display: flex; gap: 8pt; margin: 8pt 0 12pt; }
+.kpi div { flex: 1; border: 0.6pt solid #B8C2D3; border-top: 3pt solid var(--navy); padding: 5pt 7pt; text-align: center; }
+.kpi b { display: block; font-size: 16pt; color: var(--navy); }
+.kpi span { font-size: 9pt; color: var(--mute); }

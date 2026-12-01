@@ -1,0 +1,130 @@
+@@CHAPTER 5 | Réalisation | Introduction; Environnement de travail; Mise en place de l'infrastructure; Développement du simulateur; Ingestion avec Logstash; Indexation dans Elasticsearch; Traitement avec Apache Spark; Visualisation avec Kibana; Conclusion
+<h2>Introduction</h2>
+<p>Ce chapitre présente la mise en œuvre de l'architecture conçue au chapitre précédent. Pour chaque
+composant, nous décrivons les choix d'implémentation, illustrés par des extraits du code source et
+des captures de la plateforme en fonctionnement.</p>
+
+<h2>Environnement de travail</h2>
+<h3>Environnement matériel</h3>
+<div class="tbl" data-cap="Environnement matériel" data-key="hw">
+<table>
+<tr><th style="width:30%">Élément</th><th>Caractéristique</th></tr>
+<tr><td>Machine</td><td>Ordinateur portable HP Laptop 15-fd0xxx</td></tr>
+<tr><td>Processeur</td><td>Intel Core i7-1355U (13<sup>e</sup> génération), 10 cœurs, 12 threads</td></tr>
+<tr><td>Mémoire vive</td><td>16 Go (15 Go utilisables)</td></tr>
+<tr><td>Stockage</td><td>SSD NVMe de 512 Go</td></tr>
+<tr><td>Système d'exploitation</td><td>Ubuntu 24.04.2 LTS (64 bits)</td></tr>
+</table></div>
+
+<h3>Environnement logiciel</h3>
+<div class="tbl" data-cap="Environnement logiciel" data-key="sw">
+<table>
+<tr><th style="width:28%">Outil</th><th style="width:20%">Version</th><th>Rôle</th></tr>
+<tr><td>Docker / Docker Compose</td><td>28.1.1 / v2.35.1</td><td>Conteneurisation et orchestration locale</td></tr>
+<tr><td>Apache Kafka (Confluent)</td><td>7.6.1 (Apache Kafka 3.6)</td><td>Bus de messages</td></tr>
+<tr><td>Apache Zookeeper</td><td>Confluent 7.6.1</td><td>Coordination du broker</td></tr>
+<tr><td>Kafka UI (Provectus)</td><td>latest</td><td>Supervision des topics</td></tr>
+<tr><td>Logstash</td><td>8.15.0</td><td>Ingestion Kafka → Elasticsearch</td></tr>
+<tr><td>Elasticsearch</td><td>8.15.0</td><td>Stockage, indexation, recherche géographique</td></tr>
+<tr><td>Kibana</td><td>8.15.0</td><td>Carte et tableau de bord</td></tr>
+<tr><td>Apache Spark (PySpark)</td><td>image <i>latest</i></td><td>Traitement en flux et analyse batch</td></tr>
+<tr><td>JupyterLab</td><td>image <i>pyspark-notebook</i></td><td>Environnement d'exécution de Spark</td></tr>
+<tr><td>Python + kafka-python</td><td>3.12 / 3.0.11</td><td>Simulateur et scripts</td></tr>
+<tr><td>Git / GitHub</td><td>—</td><td>Gestion de versions</td></tr>
+<tr><td>Visual Studio Code</td><td>—</td><td>Environnement de développement</td></tr>
+</table></div>
+
+<h2>Mise en place de l'infrastructure</h2>
+<h3>Fichier Docker Compose</h3>
+<p>Toute la pile est décrite dans le fichier <code>docker-compose.yml</code>. La {{fig:compose}} en montre le service
+Kafka, avec ses deux points d'écoute. La mémoire de la JVM est plafonnée pour Elasticsearch
+(<code>-Xms1g -Xmx1g</code>) et pour Logstash (<code>-Xms512m -Xmx512m</code>), afin que l'ensemble tienne sur un poste de 16 Go.</p>
+<figure class="code" data-key="compose">@@SNIP:compose_kafka@@<figcaption>Extrait du fichier docker-compose.yml : service Kafka</figcaption></figure>
+
+<h3>Scripts d'exploitation</h3>
+<p>Deux scripts automatisent l'exploitation quotidienne :</p>
+<ul>
+<li><code>start.sh</code> démarre les conteneurs, lance le simulateur en arrière-plan, attend l'arrivée des premières données, restaure la dernière sauvegarde Kibana puis crée le tableau de bord s'il n'existe pas ;</li>
+<li><code>stop.sh</code> sauvegarde les objets Kibana, arrête le simulateur puis les conteneurs, <b>sans</b> supprimer le volume de données.</li>
+</ul>
+<p>Le script <code>check_pipeline.sh</code> vérifie ensuite chaque étape de la chaîne (voir chapitre 6).</p>
+
+<h3>Supervision des topics</h3>
+<p>Kafka UI (port 8085) donne une vue sur les topics, créés automatiquement à la première publication, sur leur nombre de messages et sur leur contenu. Les topics sont créés avec les paramètres par défaut du broker : une partition et un facteur de réplication de 1.</p>
+
+<h2>Développement du simulateur</h2>
+<h3>Paramètres</h3>
+<p>Le simulateur (<code>simulator/simulator.py</code>, environ 180 lignes) se lance en ligne de commande. Ses
+paramètres permettent de faire varier la charge sans modifier le code ({{tab:simparams}}).</p>
+<div class="tbl" data-cap="Paramètres du simulateur" data-key="simparams">
+<table>
+<tr><th style="width:18%">Paramètre</th><th style="width:20%">Défaut</th><th>Effet</th></tr>
+<tr><td>--bootstrap</td><td>localhost:9092</td><td>Adresse du broker Kafka</td></tr>
+<tr><td>--taxis</td><td>40</td><td>Taille de la flotte, donc nombre de positions par tick</td></tr>
+<tr><td>--spawn</td><td>0,4</td><td>Probabilité qu'un nouveau client apparaisse à chaque tick</td></tr>
+<tr><td>--tick</td><td>1,0 s</td><td>Pause entre deux itérations (et deux envois)</td></tr>
+<tr><td>--speedup</td><td>10</td><td>Accélération du temps simulé : un tick réel vaut 10 s de déplacement</td></tr>
+</table></div>
+
+<h3>Boucle principale</h3>
+<p>Chaque itération enchaîne cinq étapes : apparition des clients, attribution, déplacement des
+taxis, annulation des demandes trop anciennes, puis publication dans Kafka. La {{fig:simcode}} montre
+les étapes d'attribution et de déplacement. Le déplacement est linéaire vers la cible : le taxi
+avance de <i>v × Δt</i> kilomètres, et la fonction <code>move_towards</code> renvoie vrai lorsqu'il atteint la cible.</p>
+<figure class="code" data-key="simcode">@@SNIP:sim_loop@@<figcaption>Extrait du simulateur : attribution et déplacement des taxis</figcaption></figure>
+<p>Les messages sont envoyés de manière asynchrone par <code>KafkaProducer.send()</code>, puis un appel à
+<code>flush()</code> à la fin de chaque itération garantit leur remise avant la pause. Le simulateur affiche
+l'état de la flotte à chaque seconde ({{fig:simout}}).</p>
+<figure class="code" data-key="simout">@@SNIP:term_sim@@<figcaption>Sortie console du simulateur (session du 7 novembre 2026, 40 taxis)</figcaption></figure>
+
+<h2>Ingestion avec Logstash</h2>
+<p>Le pipeline Logstash ({{fig:logstash}}) comporte trois sections [[lsdoc]] :</p>
+<ul>
+<li><b>input</b> : un consommateur Kafka abonné aux trois topics, dans le groupe <code>logstash-uber</code>. L'option <code>decorate_events</code> ajoute le nom du topic d'origine dans les métadonnées de chaque événement ;</li>
+<li><b>filter</b> : construction des champs géographiques sous la forme « lat,lon », que le mapping interprète comme des <code>geo_point</code>, et copie de l'horodatage du message dans <code>@timestamp</code> ;</li>
+<li><b>output</b> : routage selon le topic. Les positions et les demandes sont écrites deux fois : en ajout dans l'index <i>-history</i>, et en écrasement dans l'index <i>-live</i>, avec l'identifiant métier comme <code>document_id</code>.</li>
+</ul>
+<figure class="code" data-key="logstash">@@SNIP:logstash@@<figcaption>Pipeline Logstash (logstash/pipeline/logstash.conf)</figcaption></figure>
+
+<h2>Indexation dans Elasticsearch</h2>
+<p>Le script <code>elasticsearch/setup_index.sh</code> enregistre le modèle d'index <code>uber-geo</code> avant le premier
+envoi ({{fig:template}}). Tous les index créés ensuite par Logstash héritent de ce mapping.</p>
+<figure class="code" data-key="template">@@SNIP:template@@<figcaption>Modèle d'index uber-geo (extrait de setup_index.sh)</figcaption></figure>
+
+<h2>Traitement avec Apache Spark</h2>
+<h3>Statistiques par zone en flux continu</h3>
+<p>Le script <code>notebooks/streaming_stats.py</code> s'exécute dans le conteneur Jupyter. Il charge dynamiquement
+le connecteur <code>spark-sql-kafka</code> correspondant à la version de Spark installée, lit les deux topics et
+applique le schéma JSON des messages. La {{fig:sparkcode}} montre l'agrégation des demandes par
+fenêtre et par zone, et l'écriture du résultat dans Kafka.</p>
+<figure class="code" data-key="sparkcode">@@SNIP:spark_stream@@<figcaption>Extrait de streaming_stats.py : agrégation par fenêtre et écriture dans zone-stats</figcaption></figure>
+<p>Une troisième requête affiche les mêmes agrégats dans la console du notebook, ce qui permet de contrôler le calcul. L'interface web de Spark (port 4040) affiche, pour chaque requête, le débit d'entrée, le débit de traitement et la durée des micro-lots.</p>
+
+<h3>Analyse de l'historique</h3>
+<p>Dans la version actuelle, les indicateurs historiques sont calculés par les agrégations d'Elasticsearch qui alimentent le tableau de bord : zones les plus demandées, demandes dans le temps par statut, distance moyenne des courses et vitesse moyenne. Le traitement batch Spark décrit au chapitre 4 (temps d'attente et taux d'annulation par zone) n'est pas encore implémenté ; il constitue la première perspective du projet.</p>
+
+<h2>Visualisation avec Kibana</h2>
+<h3>Création du tableau de bord par script</h3>
+<p>Plutôt que de construire le tableau de bord à la main, le script <code>kibana/setup_kibana.py</code> décrit en
+Python les cinq vues de données (<i>data views</i>), les douze visualisations Lens, la carte et le tableau
+de bord, puis les crée par l'API REST de Kibana. Le tableau de bord est ainsi reproductible sur
+n'importe quelle installation. Les scripts <code>backup.sh</code> et <code>restore.sh</code> exportent et réimportent tous
+les objets Kibana au format NDJSON, y compris les modifications faites à la main.</p>
+
+<h3>Tableau de bord</h3>
+<p>La {{fig:dashlayout}} reproduit la disposition du tableau de bord telle qu'elle est définie dans
+<code>setup_kibana.py</code> : les quatre indicateurs en haut, la carte et la répartition des statuts au centre,
+puis les graphiques temporels et par zone.</p>
+<figure data-key="dashlayout"><img src="img/fig_dashlayout.svg" style="width:100%"><figcaption>Disposition du tableau de bord « Uber Tunis — Suivi temps réel »</figcaption></figure>
+
+<h3>Carte temps réel</h3>
+<p>La carte est centrée sur Tunis (latitude 36,81, longitude 10,18, zoom 11). Elle affiche chaque taxi à sa
+dernière position, coloré selon son statut, et les clients à leur point de prise en charge. Un clic sur un
+point affiche ses attributs : identifiant, chauffeur, statut, vitesse et zone. Une couche de densité,
+calculée sur l'historique des positions par une agrégation en grille, peut être activée pour repérer les
+zones les plus parcourues.</p>
+
+<h2>Conclusion</h2>
+<p>Ce chapitre a présenté la réalisation de la chaîne complète : infrastructure conteneurisée,
+simulateur, ingestion, indexation, traitements Spark et restitution dans Kibana. Le chapitre suivant
+vérifie qu'elle répond aux besoins et mesure ses performances.</p>

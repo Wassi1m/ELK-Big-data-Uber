@@ -1,0 +1,16 @@
+<div style="font:8pt DejaVu Sans Mono;color:#555;margin-bottom:2pt">docker-compose.yml — lignes 11 à 26</div><pre><span style="color:#9aa0a6">11</span>  <span style="color: #BBB">  </span><span style="color: #062873; font-weight: bold">kafka</span>:
+<span style="color:#9aa0a6">12</span>  <span style="color: #BBB">    </span><span style="color: #062873; font-weight: bold">image</span>:<span style="color: #BBB"> </span>confluentinc/cp-kafka:7.6.1
+<span style="color:#9aa0a6">13</span>  <span style="color: #BBB">    </span><span style="color: #062873; font-weight: bold">container_name</span>:<span style="color: #BBB"> </span>kafka
+<span style="color:#9aa0a6">14</span>  <span style="color: #BBB">    </span><span style="color: #062873; font-weight: bold">depends_on</span>:
+<span style="color:#9aa0a6">15</span>  <span style="color: #BBB">      </span>-<span style="color: #BBB"> </span>zookeeper
+<span style="color:#9aa0a6">16</span>  <span style="color: #BBB">    </span><span style="color: #062873; font-weight: bold">ports</span>:
+<span style="color:#9aa0a6">17</span>  <span style="color: #BBB">      </span>-<span style="color: #BBB"> </span><span style="color: #4070A0">"9092:9092"</span>
+<span style="color:#9aa0a6">18</span>  <span style="color: #BBB">    </span><span style="color: #062873; font-weight: bold">environment</span>:
+<span style="color:#9aa0a6">19</span>  <span style="color: #BBB">      </span><span style="color: #062873; font-weight: bold">KAFKA_BROKER_ID</span>:<span style="color: #BBB"> </span>1
+<span style="color:#9aa0a6">20</span>  <span style="color: #BBB">      </span><span style="color: #062873; font-weight: bold">KAFKA_ZOOKEEPER_CONNECT</span>:<span style="color: #BBB"> </span>zookeeper:2181
+<span style="color:#9aa0a6">21</span>  <span style="color: #BBB">      </span><span style="color: #062873; font-weight: bold">KAFKA_LISTENERS</span>:<span style="color: #BBB"> </span>INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092
+<span style="color:#9aa0a6">22</span>  <span style="color: #BBB">      </span><span style="color: #062873; font-weight: bold">KAFKA_ADVERTISED_LISTENERS</span>:<span style="color: #BBB"> </span>INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+<span style="color:#9aa0a6">23</span>  <span style="color: #BBB">      </span><span style="color: #062873; font-weight: bold">KAFKA_LISTENER_SECURITY_PROTOCOL_MAP</span>:<span style="color: #BBB"> </span>INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+<span style="color:#9aa0a6">24</span>  <span style="color: #BBB">      </span><span style="color: #062873; font-weight: bold">KAFKA_INTER_BROKER_LISTENER_NAME</span>:<span style="color: #BBB"> </span>INTERNAL
+<span style="color:#9aa0a6">25</span>  <span style="color: #BBB">      </span><span style="color: #062873; font-weight: bold">KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR</span>:<span style="color: #BBB"> </span>1
+<span style="color:#9aa0a6">26</span>  <span style="color: #BBB">      </span><span style="color: #062873; font-weight: bold">KAFKA_AUTO_CREATE_TOPICS_ENABLE</span>:<span style="color: #BBB"> </span><span style="color: #4070A0">"true"</span></pre>

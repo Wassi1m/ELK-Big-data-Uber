@@ -1,0 +1,101 @@
+@@SECTION Conclusion générale et perspectives
+<p>Ce projet avait pour objectif de concevoir, de réaliser et d'évaluer une architecture Big Data
+capable de suivre en temps réel une flotte de taxis à Tunis. Nous avons construit une chaîne
+complète et entièrement open source : un simulateur Python publie les positions des taxis et les
+demandes des clients dans Apache Kafka ; Logstash les transforme et les indexe dans Elasticsearch,
+avec un double stockage de l'état courant et de l'historique ; Spark Structured Streaming calcule en
+continu l'offre et la demande par zone ; Kibana restitue l'ensemble sur une carte et un tableau de bord
+de treize panneaux, rafraîchis toutes les cinq secondes. Toute la pile se déploie en une commande
+avec Docker Compose sur un ordinateur portable.</p>
+<p>L'évaluation a montré que la conception respecte l'exigence de latence, avec un pire cas estimé à
+6,3 secondes, dominé par le rafraîchissement de Kibana. Le simulateur produit 39,2 positions par
+seconde, et environ 104 messages par seconde au total, soit près de 9 millions d'événements par jour.
+L'analyse d'une session réelle a mis en évidence la sous-capacité de la flotte par défaut : la demande
+(0,4 client par seconde) dépasse d'un tiers la capacité de 40 taxis, ce que les indicateurs par zone
+permettent justement de détecter.</p>
+<p>Ce travail nous a permis de mettre en pratique les notions du module : traitement en flux et par
+lots, architectures Lambda et Kappa, partitionnement des messages, fenêtres temporelles et
+filigranes, indexation géographique et conteneurisation.</p>
+<p>Plusieurs perspectives prolongent ce travail :</p>
+<ul>
+<li><b>Analyse batch avec Spark :</b> implémenter l'analyse de l'historique conçue au chapitre 4 (temps d'attente, taux d'annulation, activité horaire par zone).</li>
+<li><b>Campagne de mesures :</b> instrumenter la latence de bout en bout et le retard des consommateurs pour 40, 200, 500 et 1 000 taxis, afin de situer le point de saturation de Logstash.</li>
+<li><b>Simulateur :</b> cadence fixe compensant le temps de calcul, envoi des demandes uniquement à chaque changement d'état, déplacements sur le réseau routier réel (OpenStreetMap).</li>
+<li><b>Passage à l'échelle :</b> topics à plusieurs partitions, volume persistant pour Kafka, grappe Elasticsearch de trois nœuds avec réplication, sécurité (authentification et TLS).</li>
+<li><b>Découpage spatial :</b> remplacer les six zones par la grille hexagonale H3 pour un pilotage plus fin de l'offre.</li>
+<li><b>Intelligence :</b> prédire la demande par zone avec Spark MLlib et proposer une tarification dynamique ou un repositionnement des taxis libres.</li>
+<li><b>Intégration :</b> relier les agrégats du topic <code>zone-stats</code> à l'ERP Odoo pour la gestion de flotte.</li>
+</ul>
+
+@@SECTION Bibliographie et webographie
+<ol class="biblio">@@BIBLIO@@</ol>
+
+@@SECTION Annexes
+<h2 data-nonum>Annexe A — Guide d'installation et de lancement</h2>
+<p><b>Prérequis :</b> Ubuntu 22.04 ou plus récent, Docker et Docker Compose v2, Python 3.12, 16 Go de RAM.</p>
+<pre class="term"><span class="p">$</span> git clone &lt;dépôt&gt; ubber &amp;&amp; cd ubber
+<span class="p">$</span> python3 -m venv venv &amp;&amp; source venv/bin/activate &amp;&amp; pip install kafka-python
+<span class="p">$</span> sudo sysctl -w vm.max_map_count=262144      <span class="c"># exigé par Elasticsearch</span>
+<span class="p">$</span> docker compose up -d                          <span class="c"># 7 conteneurs</span>
+<span class="p">$</span> ./elasticsearch/setup_index.sh                <span class="c"># modèle uber-geo (une seule fois)</span>
+<span class="p">$</span> ./start.sh                                    <span class="c"># simulateur + tableau de bord Kibana</span>
+<span class="c"># Dans Jupyter (http://localhost:8888, jeton admin), ouvrir work/ puis :</span>
+<span class="c">#   %run streaming_stats.py</span>
+<span class="p">$</span> ./check_pipeline.sh                           <span class="c"># vérification de bout en bout</span>
+<span class="p">$</span> ./stop.sh                                     <span class="c"># sauvegarde Kibana puis arrêt</span></pre>
+<div class="tbl" data-cap="Adresses des interfaces de la plateforme">
+<table>
+<tr><th>Interface</th><th>Adresse</th></tr>
+<tr><td>Tableau de bord Kibana</td><td>http://localhost:5601/app/dashboards#/view/uber-dashboard</td></tr>
+<tr><td>Carte Kibana</td><td>http://localhost:5601/app/maps/map/uber-map</td></tr>
+<tr><td>Kafka UI</td><td>http://localhost:8085</td></tr>
+<tr><td>Elasticsearch</td><td>http://localhost:9200</td></tr>
+<tr><td>Jupyter / Spark UI</td><td>http://localhost:8888 / http://localhost:4040</td></tr>
+</table></div>
+<div class="note">Ne jamais exécuter <code>docker compose down -v</code> : l'option <code>-v</code> supprime le volume <code>es-data</code> et donc tout l'historique.</div>
+
+<h2 data-nonum>Annexe B — Arborescence du dépôt</h2>
+<pre>ubber/
+├── docker-compose.yml          <span class="c"># les 7 services</span>
+├── start.sh · stop.sh          <span class="c"># démarrage / arrêt avec sauvegarde</span>
+├── check_pipeline.sh           <span class="c"># validation de bout en bout</span>
+├── simulator/simulator.py      <span class="c"># taxis et clients → Kafka</span>
+├── logstash/pipeline/logstash.conf
+├── elasticsearch/setup_index.sh  <span class="c"># modèle d'index uber-geo</span>
+├── notebooks/streaming_stats.py  <span class="c"># Spark Structured Streaming</span>
+├── kibana/setup_kibana.py      <span class="c"># création du tableau de bord</span>
+├── kibana/backup.sh · restore.sh · backups/
+└── README.md</pre>
+
+<h2 data-nonum>Annexe C — Pipeline Spark Structured Streaming (lecture des topics)</h2>
+@@SNIP:spark_read@@
+
+</div><!-- /bodymatter -->
+
+<!-- ======================= 4e DE COUVERTURE ======================= -->
+<div class="backcover">
+<div class="blk">
+<div class="bt">Résumé</div>
+<p>Ce projet conçoit, réalise et évalue une architecture Big Data pour le suivi en temps réel d'une flotte de
+taxis à Tunis, sur le modèle d'Uber ou de Bolt. Un simulateur Python génère les positions GPS des taxis et les
+demandes des clients, attribuées au taxi libre le plus proche. Ces flux transitent par Apache Kafka, sont
+transformés par Logstash et indexés dans Elasticsearch, qui conserve l'état courant et l'historique. Spark
+Structured Streaming calcule en continu l'offre et la demande par zone, et Kibana affiche une carte et un
+tableau de bord rafraîchis toutes les 5 secondes. L'ensemble est déployé avec Docker Compose. L'évaluation
+estime une latence de bout en bout de 6,3 s au pire, pour environ 104 messages par seconde, et révèle la
+sous-capacité de la flotte simulée.</p>
+<p><b>Mots-clés :</b> Big Data, temps réel, Kafka, ELK, Spark Structured Streaming, GPS, géolocalisation, Docker.</p>
+</div>
+<div class="blk">
+<div class="bt">Abstract</div>
+<p>This project designs, builds and evaluates a Big Data architecture for real-time tracking of a taxi fleet
+in Tunis, modelled on Uber or Bolt. A Python simulator generates taxi GPS positions and customer ride
+requests, each assigned to the nearest free taxi. These streams flow through Apache Kafka, are transformed by
+Logstash and indexed in Elasticsearch, which keeps both the current state and the history. Spark Structured
+Streaming continuously computes supply and demand per zone, and Kibana displays a map and a dashboard
+refreshed every 5 seconds. The whole stack is deployed with Docker Compose. The evaluation estimates a
+worst-case end-to-end latency of 6.3 s for about 104 messages per second, and reveals that the simulated
+fleet is undersized.</p>
+<p><b>Keywords:</b> Big Data, real time, Kafka, ELK, Spark Structured Streaming, GPS, geolocation, Docker.</p>
+</div>
+</div>
