@@ -35,9 +35,9 @@ DV = {
     "dv-an-hours": ("analytics-hours", None),
 }
 DASHBOARDS = [  # (id, titre court pour la navigation)
-    (DASH_ID, "Suivi temps réel"),
-    ("uber-dash-business", "Activité & revenus"),
-    ("uber-dash-surge", "Tension & tarification"),
+    (DASH_ID, "En direct"),
+    ("uber-dash-business", "Courses et revenus"),
+    ("uber-dash-surge", "Quartiers en manque de taxis"),
     ("uber-dash-drivers", "Chauffeurs"),
 ]
 
@@ -154,18 +154,21 @@ def pie(oid, title, dv, field, value=None):
 def table(oid, title, dv, rows, metrics):
     """Tableau : rows = [(id, colonne terms)], metrics = [(id, colonne)]."""
     cols, order = {}, []
+    for cid, c in rows:
+        c["params"]["otherBucket"] = False
     for cid, c in rows + metrics:
         cols[cid] = c
         order.append(cid)
     return lens(oid, title, dv, "lnsDatatable", cols, order, {
         "layerId": "layer1", "layerType": "data",
+        "sorting": {"columnId": metrics[0][0], "direction": "desc"},   # tri sur la 1re mesure
         "columns": [{"columnId": cid} for cid in order]})
 
 
 def nav(oid, current):
     """Barre de navigation (Markdown) entre les tableaux de bord et vers le centre de contrôle."""
     links = " · ".join(f"**{t}**" if i == current else f"[{t}](/app/dashboards#/view/{i})" for i, t in DASHBOARDS)
-    md = f"🚕 **Uber Tunis** — {links} · [Centre de contrôle ↗]({WEBAPP})"
+    md = f"🚕 **Uber Tunis** — {links} · [Centre de contrôle (réserver, piloter) ↗]({WEBAPP})"
     vis = {"title": "Navigation", "type": "markdown", "aggs": [],
            "params": {"markdown": md, "fontSize": 12, "openLinksInNewTab": False}}
     return {"id": oid, "type": "visualization", "attributes": {
@@ -191,8 +194,9 @@ def vstyle(status_field=None, color="#54B399", size=7, icon="circle"):
     return {"type": "VECTOR", "isTimeAware": True, "properties": props}
 
 
-def es_layer(lid, label, ref, geo, tooltips, style, visible=True):
+def es_layer(lid, label, ref, geo, tooltips, style, visible=True, query=None):
     return {"id": lid, "label": label, "type": "GEOJSON_VECTOR", "visible": visible,
+            **({"query": {"query": query, "language": "kuery"}} if query else {}),
             "alpha": 0.9, "minZoom": 0, "maxZoom": 24, "includeInFitToBounds": True,
             "joins": [], "style": style,
             "sourceDescriptor": {"type": "ES_SEARCH", "id": str(uuid.uuid4()), "geoField": geo,
@@ -209,17 +213,17 @@ def build_map():
          "sourceDescriptor": {"type": "EMS_TMS", "isAutoSelect": True,
                               "lightModeDefault": "road_map_desaturated"},
          "style": {"type": "EMS_VECTOR_TILE", "color": ""}},
-        {"id": "heat", "label": "Densité des taxis (historique)", "type": "HEATMAP",
+        {"id": "heat", "label": "Rues les plus parcourues", "type": "HEATMAP",
          "visible": False, "alpha": 0.75, "minZoom": 0, "maxZoom": 24, "includeInFitToBounds": True,
          "style": {"type": "HEATMAP", "colorRampName": "theclassic"},
          "sourceDescriptor": {"type": "ES_GEO_GRID", "id": str(uuid.uuid4()), "geoField": "location",
                               "requestType": "heatmap", "resolution": "COARSE",
                               "metrics": [{"type": "count"}], "indexPatternRefName": "layer_3_source_index_pattern",
                               "applyGlobalQuery": True, "applyGlobalTime": True, "applyForceRefresh": True}},
-        es_layer("clients", "Clients (point de prise en charge)", "layer_2_source_index_pattern",
+        es_layer("clients", "Clients qui attendent un taxi", "layer_2_source_index_pattern",
                  "pickup_location", ["client_id", "status", "zone", "trip_km", "taxi_id"],
-                 vstyle(color="#E7664C", size=6)),
-        es_layer("taxis", "Taxis (position actuelle)", "layer_1_source_index_pattern",
+                 vstyle(color="#E7664C", size=6), query='status : "waiting"'),
+        es_layer("taxis", "Taxis", "layer_1_source_index_pattern",
                  "location", ["taxi_id", "driver", "status", "speed_kmh", "zone", "client_id"],
                  vstyle(status_field="status", size=8)),
     ]
@@ -229,7 +233,7 @@ def build_map():
              "query": {"query": "", "language": "kuery"}, "filters": [],
              "settings": {"autoFitToDataBounds": False}}
     return {"id": MAP_ID, "type": "map", "attributes": {
-        "title": "Uber Tunis — Carte temps réel", "description": "",
+        "title": "Carte des taxis et des clients", "description": "",
         "layerListJSON": json.dumps(layers), "mapStateJSON": json.dumps(state),
         "uiStateJSON": json.dumps({"isLayerTOCOpen": True, "openTOCDetails": []})},
         "references": [
@@ -246,37 +250,38 @@ DONE = 'status : "completed"'
 def panels_live():
     return [
         (nav("uber-nav-live", DASH_ID), 0, 0, 48, 3),
-        (metric("uber-kpi-taxis", "Taxis actifs", "dv-taxis-live",
-                c_num("unique_count", "taxi_id", "Taxis actifs")), 0, 3, 12, 7),
-        (metric("uber-kpi-clients", "Demandes clients en cours", "dv-clients-live",
-                c_num("unique_count", "client_id", "Clients")), 12, 3, 12, 7),
-        (metric("uber-kpi-speed", "Vitesse moyenne (km/h)", "dv-taxis-live",
-                c_num("average", "speed_kmh", "Vitesse moyenne km/h")), 24, 3, 12, 7),
-        (metric("uber-kpi-trip", "Distance moyenne d'une course (km)", "dv-clients-history",
-                c_num("average", "trip_km", "Distance moyenne km")), 36, 3, 12, 7),
+        (metric("uber-kpi-taxis", "Nombre de taxis", "dv-taxis-live",
+                c_num("unique_count", "taxi_id", "Taxis en service")), 0, 3, 12, 7),
+        (metric("uber-kpi-clients", "Clients en cours", "dv-clients-live",
+                c_num("unique_count", "request_id", "Clients qui attendent ou roulent",
+                      'status : ("waiting" or "assigned" or "picked_up")')), 12, 3, 12, 7),
+        (metric("uber-kpi-speed", "Vitesse moyenne des taxis", "dv-taxis-live",
+                c_num("average", "speed_kmh", "km/h")), 24, 3, 12, 7),
+        (metric("uber-kpi-trip", "Longueur moyenne d'une course", "dv-clients-history",
+                c_num("average", "trip_km", "km")), 36, 3, 12, 7),
         (build_map(), 0, 10, 32, 26),
-        (pie("uber-pie-taxis", "Statut des taxis", "dv-taxis-live", "status"), 32, 10, 16, 13),
-        (pie("uber-pie-clients", "Statut des demandes", "dv-clients-live", "status"), 32, 23, 16, 13),
-        (xy("uber-requests-time", "Demandes clients dans le temps", "dv-clients-history",
-            c_date(), [c_count("Demandes")], "bar_stacked", c_terms("status", "y0", 5, "Statut")),
+        (pie("uber-pie-taxis", "Que font les taxis ?", "dv-taxis-live", "status"), 32, 10, 16, 13),
+        (pie("uber-pie-clients", "Où en sont les demandes ?", "dv-clients-live", "status"), 32, 23, 16, 13),
+        (xy("uber-requests-time", "Demandes des clients au fil du temps", "dv-clients-history",
+            c_date(), [c_count("Demandes")], "bar_stacked", c_terms("status", "y0", 5, "État")),
          0, 36, 24, 14),
-        (xy("uber-speed-time", "Vitesse moyenne des taxis dans le temps", "dv-taxis-history",
-            c_date(), [c_num("average", "speed_kmh", "Vitesse moyenne km/h")], "line"),
+        (xy("uber-speed-time", "Vitesse des taxis au fil du temps", "dv-taxis-history",
+            c_date(), [c_num("average", "speed_kmh", "Vitesse (km/h)")], "line"),
          24, 36, 24, 14),
-        (xy("uber-zone-taxis", "Taxis disponibles / occupés par zone", "dv-zones",
-            c_terms("zone", "y0", 15, "Zone"),
-            [c_num("average", "taxis_available", "Disponibles"),
+        (xy("uber-zone-taxis", "Taxis libres et occupés par quartier", "dv-zones",
+            c_terms("zone", "y0", 15, "Quartier"),
+            [c_num("average", "taxis_available", "Libres"),
              c_num("average", "taxis_busy", "Occupés")], "bar"), 0, 50, 24, 15),
-        (xy("uber-zone-waiting", "Clients en attente par zone", "dv-zones",
-            c_terms("zone", "y0", 15, "Zone"),
-            [c_num("average", "clients_waiting", "Clients en attente")], "bar_horizontal"),
+        (xy("uber-zone-waiting", "Clients qui attendent, par quartier", "dv-zones",
+            c_terms("zone", "y0", 15, "Quartier"),
+            [c_num("average", "clients_waiting", "Clients qui attendent")], "bar_horizontal"),
          24, 50, 24, 15),
-        (xy("uber-zone-requests", "Zones les plus demandées", "dv-clients-history",
-            c_terms("zone", "y0", 10, "Zone"), [c_count("Demandes")], "bar_horizontal"),
+        (xy("uber-zone-requests", "Quartiers les plus demandés", "dv-clients-history",
+            c_terms("zone", "y0", 10, "Quartier"), [c_count("Demandes")], "bar_horizontal"),
          0, 65, 24, 14),
-        (xy("uber-zone-trips", "Courses terminées / annulées par zone", "dv-zones",
-            c_terms("zone", "y0", 15, "Zone"),
-            [c_num("max", "trips_completed", "Terminées"),
+        (xy("uber-zone-trips", "Courses finies et annulées, par quartier", "dv-zones",
+            c_terms("zone", "y0", 15, "Quartier"),
+            [c_num("max", "trips_completed", "Finies"),
              c_num("max", "trips_cancelled", "Annulées")], "bar_stacked"), 24, 65, 24, 14),
     ]
 
@@ -284,42 +289,42 @@ def panels_live():
 def panels_business():
     T = "dv-trips"
     k = [
-        metric("biz-kpi-revenue", "Chiffre d'affaires (TND)", T, c_num("sum", "fare_tnd", "CA (TND)")),
-        metric("biz-kpi-trips", "Courses terminées", T, c_count("Courses terminées", DONE)),
-        metric("biz-kpi-fare", "Tarif moyen (TND)", T, c_num("average", "fare_tnd", "Tarif moyen", DONE)),
-        metric("biz-kpi-wait", "Attente moyenne (min)", T, c_num("average", "wait_min", "Attente (min)")),
-        metric("biz-kpi-cancel", "Taux d'annulation", T, c_num("average", "cancelled", "Annulations", fmt=PERCENT)),
-        metric("biz-kpi-rating", "Note moyenne des chauffeurs", T, c_num("average", "rating", "Note /5", DONE)),
+        metric("biz-kpi-revenue", "Argent gagné", T, c_num("sum", "fare_tnd", "dinars")),
+        metric("biz-kpi-trips", "Courses finies", T, c_count("courses", DONE)),
+        metric("biz-kpi-fare", "Prix moyen d'une course", T, c_num("average", "fare_tnd", "dinars", DONE)),
+        metric("biz-kpi-wait", "Temps d'attente moyen", T, c_num("average", "wait_min", "minutes")),
+        metric("biz-kpi-cancel", "Courses annulées", T, c_num("average", "cancelled", "des demandes", fmt=PERCENT)),
+        metric("biz-kpi-rating", "Note moyenne des chauffeurs", T, c_num("average", "rating", "sur 5", DONE)),
     ]
     P = [(nav("uber-nav-business", "uber-dash-business"), 0, 0, 48, 3)]
     P += [(o, 8 * i, 3, 8, 7) for i, o in enumerate(k)]
     P += [
-        (xy("biz-revenue-time", "Chiffre d'affaires dans le temps, par moyen de paiement", T, c_date(),
-            [c_num("sum", "fare_tnd", "CA (TND)")], "bar_stacked", c_terms("payment", "y0", 5, "Paiement")),
+        (xy("biz-revenue-time", "Argent gagné au fil du temps, selon le paiement", T, c_date(),
+            [c_num("sum", "fare_tnd", "Dinars")], "bar_stacked", c_terms("payment", "y0", 5, "Paiement")),
          0, 10, 28, 15),
-        (pie("biz-payment", "Répartition des paiements (CA)", T, "payment", c_num("sum", "fare_tnd", "CA (TND)")),
+        (pie("biz-payment", "Comment les clients paient", T, "payment", c_num("sum", "fare_tnd", "Dinars")),
          28, 10, 20, 15),
-        (xy("biz-status-time", "Courses terminées et annulées dans le temps", T, c_date(),
-            [c_count("Courses")], "bar_stacked", c_terms("status", "y0", 3, "Statut")), 0, 25, 24, 14),
-        (xy("biz-revenue-zone", "Chiffre d'affaires par zone de départ", T,
-            c_terms("pickup_zone", "y0", 10, "Zone"), [c_num("sum", "fare_tnd", "CA (TND)")], "bar_horizontal"),
+        (xy("biz-status-time", "Courses finies et annulées au fil du temps", T, c_date(),
+            [c_count("Courses")], "bar_stacked", c_terms("status", "y0", 3, "État")), 0, 25, 24, 14),
+        (xy("biz-revenue-zone", "Argent gagné par quartier de départ", T,
+            c_terms("pickup_zone", "y0", 10, "Quartier"), [c_num("sum", "fare_tnd", "Dinars")], "bar_horizontal"),
          24, 25, 24, 14),
-        (xy("biz-wait-zone", "Attente moyenne et annulations par zone", T,
-            c_terms("pickup_zone", "y0", 10, "Zone"),
-            [c_num("average", "wait_min", "Attente moyenne (min)")], "bar"), 0, 39, 24, 14),
-        (xy("biz-cancel-zone", "Taux d'annulation par zone", T,
-            c_terms("pickup_zone", "y0", 10, "Zone"),
-            [c_num("average", "cancelled", "Taux d'annulation", fmt=PERCENT)], "bar"), 24, 39, 24, 14),
-        (xy("biz-flows", "Flux origine → destination", T,
+        (xy("biz-wait-zone", "Temps d'attente moyen par quartier", T,
+            c_terms("pickup_zone", "y0", 10, "Quartier"),
+            [c_num("average", "wait_min", "Minutes")], "bar"), 0, 39, 24, 14),
+        (xy("biz-cancel-zone", "Courses annulées par quartier", T,
+            c_terms("pickup_zone", "y0", 10, "Quartier"),
+            [c_num("average", "cancelled", "Annulées", fmt=PERCENT)], "bar"), 24, 39, 24, 14),
+        (xy("biz-flows", "D'où partent et où vont les clients", T,
             c_terms("pickup_zone", "y0", 6, "Départ"), [c_count("Courses", DONE)], "bar_horizontal_stacked",
             c_terms("dropoff_zone", "y0", 6, "Arrivée")), 0, 53, 28, 16),
-        (xy("biz-surge-zone", "Majoration moyenne appliquée par zone", T,
-            c_terms("pickup_zone", "y0", 10, "Zone"), [c_num("average", "surge", "Majoration ×")], "bar"),
+        (xy("biz-surge-zone", "Hausse moyenne du prix par quartier", T,
+            c_terms("pickup_zone", "y0", 10, "Quartier"), [c_num("average", "surge", "Prix multiplié par")], "bar"),
          28, 53, 20, 16),
-        (xy("biz-hours", "Activité par heure de la journée", T,
+        (xy("biz-hours", "Nombre de demandes selon l'heure", T,
             c_terms("hour", "y0", 24, "Heure", number=True, alpha=True),
-            [c_count("Demandes"), c_num("sum", "fare_tnd", "CA (TND)")], "bar"), 0, 69, 32, 14),
-        (pie("biz-source", "Origine des demandes", T, "source"), 32, 69, 16, 14),
+            [c_count("Demandes")], "bar"), 0, 69, 32, 14),
+        (pie("biz-source", "D'où viennent les demandes", T, "source"), 32, 69, 16, 14),
     ]
     return P
 
@@ -328,25 +333,27 @@ def panels_surge():
     A = "dv-alerts"
     return [
         (nav("uber-nav-surge", "uber-dash-surge"), 0, 0, 48, 3),
-        (metric("srg-kpi-zones", "Zones en alerte", A, c_num("unique_count", "zone", "Zones en alerte", "alert : true")),
+        (metric("srg-kpi-zones", "Quartiers en manque de taxis", A, c_num("unique_count", "zone", "quartiers", "alert : true")),
          0, 3, 12, 7),
-        (metric("srg-kpi-surge", "Majoration conseillée max.", A, c_num("max", "surge", "Majoration ×")), 12, 3, 12, 7),
-        (metric("srg-kpi-ratio", "Ratio demande / offre max.", A, c_num("max", "ratio", "Clients par taxi libre")),
+        (metric("srg-kpi-surge", "Plus forte hausse de prix conseillée", A, c_num("max", "surge", "prix multiplié par")), 12, 3, 12, 7),
+        (metric("srg-kpi-ratio", "Pire situation", A, c_num("max", "ratio", "clients pour 1 taxi libre")),
          24, 3, 12, 7),
-        (metric("srg-kpi-demand", "Pic de clients en attente (zone)", A, c_num("max", "demand", "Clients en attente")),
+        (metric("srg-kpi-demand", "Le plus de clients qui attendent", A, c_num("max", "demand", "dans un même quartier")),
          36, 3, 12, 7),
-        (xy("srg-ratio-time", "Ratio demande / offre par zone (fenêtres glissantes d'1 min)", A, c_date(),
-            [c_num("max", "ratio", "Ratio")], "line", c_terms("zone", "y0", 6, "Zone")), 0, 10, 48, 15),
-        (xy("srg-surge-zone", "Majoration conseillée par zone", A,
-            c_terms("zone", "y0", 6, "Zone"), [c_num("max", "surge", "Majoration ×")], "bar"), 0, 25, 24, 14),
-        (xy("srg-supply-demand", "Demande et offre par zone", A, c_terms("zone", "y0", 6, "Zone"),
-            [c_num("average", "demand", "Clients en attente"), c_num("average", "supply", "Taxis libres")], "bar"),
+        (xy("srg-ratio-time", "Clients pour 1 taxi libre, au fil du temps", A, c_date(),
+            [c_num("max", "ratio", "Clients par taxi libre")], "line", c_terms("zone", "y0", 6, "Quartier")), 0, 10, 48, 15),
+        (xy("srg-surge-zone", "Hausse de prix conseillée par quartier", A,
+            c_terms("zone", "y0", 6, "Quartier"), [c_num("max", "surge", "Prix multiplié par")], "bar"), 0, 25, 24, 14),
+        (xy("srg-supply-demand", "Clients qui attendent et taxis libres, par quartier", A, c_terms("zone", "y0", 6, "Quartier"),
+            [c_num("average", "demand", "Clients qui attendent"), c_num("average", "supply", "Taxis libres")], "bar"),
          24, 25, 24, 14),
-        (pie("srg-level", "Niveau de tension (fenêtres)", A, "level"), 0, 39, 16, 15),
-        (table("srg-alerts", "Alertes par zone", A,
-               [("z", c_terms("zone", "n", 10, "Zone")), ("l", c_terms("level", "n", 3, "Niveau"))],
-               [("n", c_count("Fenêtres", "alert : true")), ("r", c_num("max", "ratio", "Ratio max")),
-                ("d", c_num("max", "demand", "Clients max"))]), 16, 39, 32, 15),
+        (pie("srg-level", "État des quartiers", A, "level"), 0, 39, 16, 15),
+        (table("srg-alerts", "Quartiers en manque de taxis", A,
+               [("z", c_terms("zone", "n", 10, "Quartier"))],
+               [("n", c_count("Alertes", "alert : true")),
+                ("c", c_count("dont saturé", 'level : "critique"')),
+                ("r", c_num("max", "ratio", "Clients par taxi (max)")), ("d", c_num("max", "demand", "Clients qui attendent (max)")),
+                ("s", c_num("max", "surge", "Prix multiplié par (max)"))]), 16, 39, 32, 15),
     ]
 
 
@@ -354,32 +361,32 @@ def panels_drivers():
     T, D, Z = "dv-trips", "dv-an-drivers", "dv-an-zones"
     return [
         (nav("uber-nav-drivers", "uber-dash-drivers"), 0, 0, 48, 3),
-        (metric("drv-kpi-active", "Chauffeurs ayant roulé", T, c_num("unique_count", "taxi_id", "Chauffeurs", DONE)),
+        (metric("drv-kpi-active", "Chauffeurs qui ont travaillé", T, c_num("unique_count", "taxi_id", "chauffeurs", DONE)),
          0, 3, 16, 7),
-        (metric("drv-kpi-per", "CA moyen par course (TND)", T, c_num("average", "fare_tnd", "TND", DONE)), 16, 3, 16, 7),
-        (metric("drv-kpi-eta", "Approche moyenne (min)", T, c_num("average", "pickup_eta_min", "Approche (min)")),
+        (metric("drv-kpi-per", "Gain moyen par course", T, c_num("average", "fare_tnd", "dinars", DONE)), 16, 3, 16, 7),
+        (metric("drv-kpi-eta", "Temps pour arriver au client", T, c_num("average", "pickup_eta_min", "minutes en moyenne")),
          32, 3, 16, 7),
-        (table("drv-top", "Classement des chauffeurs (période affichée)", T,
+        (table("drv-top", "Chauffeurs qui gagnent le plus", T,
                [("t", c_terms("taxi_id", "ca", 20, "Taxi")), ("d", c_terms("driver", "ca", 1, "Chauffeur"))],
-               [("ca", c_num("sum", "fare_tnd", "CA (TND)", DONE)), ("n", c_count("Courses", DONE)),
-                ("km", c_num("sum", "trip_km", "km", DONE)), ("r", c_num("average", "rating", "Note", DONE))]),
+               [("ca", c_num("sum", "fare_tnd", "Argent gagné (dinars)", DONE)), ("n", c_count("Courses", DONE)),
+                ("km", c_num("sum", "trip_km", "Kilomètres", DONE)), ("r", c_num("average", "rating", "Note sur 5", DONE))]),
          0, 10, 30, 20),
-        (xy("drv-ratings", "Distribution des notes", T,
-            c_terms("rating", "y0", 41, "Note", number=True, alpha=True), [c_count("Courses", DONE)], "bar"),
+        (xy("drv-ratings", "Notes données par les clients", T,
+            c_terms("rating", "y0", 41, "Note sur 5", number=True, alpha=True), [c_count("Courses", DONE)], "bar"),
          30, 10, 18, 20),
-        (table("drv-spark", "Classement Spark (score = 60 % CA + 40 % note)", D,
+        (table("drv-spark", "Classement général (argent gagné + note)", D,
                [("t", c_terms("taxi_id", "s", 20, "Taxi")), ("d", c_terms("driver", "s", 1, "Chauffeur"))],
-               [("s", c_num("max", "score", "Score")), ("ca", c_num("max", "revenue_tnd", "CA (TND)")),
-                ("n", c_num("max", "trips", "Courses")), ("r", c_num("max", "avg_rating", "Note"))]),
+               [("s", c_num("max", "score", "Points sur 100")), ("ca", c_num("max", "revenue_tnd", "Argent gagné (dinars)")),
+                ("n", c_num("max", "trips", "Courses")), ("r", c_num("max", "avg_rating", "Note sur 5"))]),
          0, 30, 24, 20),
-        (table("drv-spark-zones", "Analyse Spark par zone", Z,
-               [("z", c_terms("zone", "q", 10, "Zone"))],
-               [("q", c_num("max", "requests", "Demandes")), ("c", c_num("max", "cancel_rate", "Annulation", fmt=PERCENT)),
-                ("w", c_num("max", "avg_wait_min", "Attente (min)")), ("p", c_num("max", "p90_wait_min", "Attente p90")),
-                ("ca", c_num("max", "revenue_tnd", "CA (TND)"))]),
+        (table("drv-spark-zones", "Bilan par quartier", Z,
+               [("z", c_terms("zone", "q", 10, "Quartier"))],
+               [("q", c_num("max", "requests", "Demandes")), ("c", c_num("max", "cancel_rate", "Annulées", fmt=PERCENT)),
+                ("w", c_num("max", "avg_wait_min", "Attente moyenne (min)")), ("p", c_num("max", "p90_wait_min", "Attente la plus longue (min)")),
+                ("ca", c_num("max", "revenue_tnd", "Argent gagné (dinars)"))]),
          24, 30, 24, 20),
-        (xy("drv-spark-flows", "Flux principaux (analyse Spark)", "dv-an-flows",
-            c_terms("flow", "y0", 12, "Flux"), [c_num("max", "trips", "Courses")], "bar_horizontal"), 0, 50, 48, 16),
+        (xy("drv-spark-flows", "Trajets les plus fréquents", "dv-an-flows",
+            dict(c_terms("flow", "y0", 12, "Trajet"), params={**c_terms("flow", "y0", 12)["params"], "otherBucket": False}), [c_num("max", "trips", "Courses")], "bar_horizontal"), 0, 50, 48, 16),
     ]
 
 
@@ -405,10 +412,23 @@ def dashboard(did, title, panels, time_from="now-15m", refresh=5000):
     return objs
 
 
+LABELS = {
+    "status": {"available": "Libre", "to_pickup": "Va chercher le client", "on_trip": "En course",
+               "waiting": "Attend un taxi", "assigned": "Taxi en route", "picked_up": "Client à bord",
+               "completed": "Finie", "cancelled": "Annulée"},
+    "level": {"normal": "Calme", "tendu": "Chargé", "critique": "Saturé"},
+    "payment": {"especes": "Espèces", "carte": "Carte bancaire", "wallet": "Paiement mobile"},
+    "source": {"simulateur": "Clients simulés", "reservation": "Réservations web"},
+}
+FIELD_FORMATS = json.dumps({f: {"id": "static_lookup", "params": {
+    "lookupEntries": [{"key": k, "value": v} for k, v in m.items()], "unknownKeyValue": None}}
+    for f, m in LABELS.items()})
+
+
 def data_views():
     out = []
     for i, (idx, tf) in DV.items():
-        attrs = {"title": idx, "name": idx}
+        attrs = {"title": idx, "name": idx, "fieldFormatMap": FIELD_FORMATS}
         if tf:
             attrs["timeFieldName"] = tf
         out.append({"id": i, "type": "index-pattern", "attributes": attrs, "references": []})
@@ -418,10 +438,10 @@ def data_views():
 def build():
     """Renvoie (data views, {id du tableau de bord: [objets]})."""
     return data_views(), {
-        DASH_ID: dashboard(DASH_ID, "Uber Tunis — Suivi temps réel", panels_live()),
-        "uber-dash-business": dashboard("uber-dash-business", "Uber Tunis — Activité & revenus",
+        DASH_ID: dashboard(DASH_ID, "Uber Tunis — En direct", panels_live()),
+        "uber-dash-business": dashboard("uber-dash-business", "Uber Tunis — Courses et revenus",
                                         panels_business(), "now-1h", 10000),
-        "uber-dash-surge": dashboard("uber-dash-surge", "Uber Tunis — Tension & tarification dynamique",
+        "uber-dash-surge": dashboard("uber-dash-surge", "Uber Tunis — Quartiers en manque de taxis",
                                      panels_surge(), "now-15m", 5000),
         "uber-dash-drivers": dashboard("uber-dash-drivers", "Uber Tunis — Chauffeurs",
                                        panels_drivers(), "now-24h", 30000),

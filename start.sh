@@ -19,7 +19,7 @@ pip install -q -r requirements.txt 2>/dev/null
 
 echo -n "⏳ Attente d'Elasticsearch"
 until curl -s localhost:9200 >/dev/null; do echo -n "."; sleep 3; done; echo " OK"
-./elasticsearch/setup_index.sh > /dev/null && echo "🗂️  Modèle d'index uber-geo appliqué"
+bash elasticsearch/setup_index.sh > /dev/null && echo "🗂️  Modèle d'index uber-geo appliqué" || { echo "❌ Échec du modèle d'index"; exit 1; }
 
 echo "🚕 Démarrage du simulateur ${SIM_ARGS} (logs : simulator.log)..."
 pkill -f simulator/simulator.py 2>/dev/null
@@ -30,7 +30,12 @@ echo "⚡ Démarrage de Spark Structured Streaming (logs : docker exec pyspark-j
 if docker exec pyspark-jupyter pgrep -f streaming_stats.py >/dev/null 2>&1; then
   echo "   déjà en cours"
 else
-  docker exec -d pyspark-jupyter bash -c "cd /home/jovyan/work && python streaming_stats.py > /tmp/streaming.log 2>&1"
+  # pyspark n'est accessible qu'au travers de spark-submit dans l'image ; le connecteur Kafka doit
+  # correspondre à la version de Spark (Scala 2.13 pour Spark 4, 2.12 pour Spark 3)
+  SPARK_VER=$(docker exec pyspark-jupyter bash -c 'head -1 $SPARK_HOME/RELEASE' | awk '{print $2}')
+  case "$SPARK_VER" in 3.*) SCALA=2.12 ;; *) SCALA=2.13 ;; esac
+  echo "   Spark $SPARK_VER, connecteur spark-sql-kafka-0-10_$SCALA"
+  docker exec -d pyspark-jupyter bash -c "cd /home/jovyan/work && spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_$SCALA:$SPARK_VER streaming_stats.py > /tmp/streaming.log 2>&1"
 fi
 
 echo "🖥️  Démarrage du centre de contrôle (logs : webapp.log)..."
@@ -51,6 +56,6 @@ echo "Centre de contrôle : http://localhost:5000"
 echo "Kibana             : http://localhost:5601/app/dashboards#/view/uber-dashboard"
 echo "Kafka UI           : http://localhost:8085"
 echo "Jupyter            : http://localhost:8888  (token admin)"
-echo "Analyse batch      : docker exec pyspark-jupyter python /home/jovyan/work/historical_analysis.py"
+echo "Analyse batch      : docker exec -w /home/jovyan/work pyspark-jupyter spark-submit historical_analysis.py"
 echo "Vérification       : ./check_pipeline.sh"
 echo "Arrêt              : ./stop.sh"

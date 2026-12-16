@@ -65,7 +65,7 @@ SIM_ARGS="--taxis 60 --rebalance --rush" ./start.sh   # avec options du simulate
 - `notebooks/streaming_stats.py` (temps réel) : offre/demande par zone (fenêtres de 30 s → `zone-stats`) et **tension** : ratio clients/taxi libre, majoration conseillée, niveau `normal / tendu / critique`, alerte (fenêtres glissantes d'1 min → `zone-alerts`).
 - `notebooks/historical_analysis.py` (batch) : indicateurs par zone (demandes, annulations, attente moyenne et p90, CA), activité par heure, **classement des chauffeurs** (score = 60 % CA + 40 % note), flux origine → destination, moyens de paiement → index `analytics-*`.
   ```bash
-  docker exec pyspark-jupyter python /home/jovyan/work/historical_analysis.py
+  docker exec -w /home/jovyan/work pyspark-jupyter spark-submit historical_analysis.py
   ```
 
 ### Kibana (`kibana/setup_kibana.py`)

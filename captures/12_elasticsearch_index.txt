@@ -1,0 +1,12 @@
+index                   docs.count store.size
+analytics-drivers               73       19kb
+analytics-flows                 33     10.8kb
+analytics-hours                  2      4.9kb
+analytics-zones                  6      8.9kb
+client-requests-history     122459     52.5mb
+client-requests-live          2769      2.8mb
+taxi-locations-history      129120     45.2mb
+taxi-locations-live             40      1.4mb
+trips-history                  671        1mb
+zone-alerts                    504      1.1mb
+zone-stats                   39438      6.4mb

@@ -63,11 +63,11 @@
   <div class="kpi"><b id="k-free">–</b><span>taxis libres</span></div>
   <div class="kpi"><b id="k-busy">–</b><span>taxis occupés</span></div>
   <div class="kpi"><b id="k-wait">–</b><span>clients en attente</span></div>
-  <div class="kpi"><b id="k-trips">–</b><span>courses (60 min)</span></div>
-  <div class="kpi"><b id="k-ca">–</b><span>chiffre d'affaires (60 min, TND)</span></div>
-  <div class="kpi"><b id="k-cancel">–</b><span>taux d'annulation (60 min)</span></div>
-  <div class="kpi"><b id="k-waitmin">–</b><span>attente moyenne (min)</span></div>
-  <div class="kpi"><b id="k-rating">–</b><span>note moyenne /5</span></div>
+  <div class="kpi"><b id="k-trips">–</b><span>courses finies (dernière heure)</span></div>
+  <div class="kpi"><b id="k-ca">–</b><span>argent gagné (dernière heure, dinars)</span></div>
+  <div class="kpi"><b id="k-cancel">–</b><span>courses annulées (dernière heure)</span></div>
+  <div class="kpi"><b id="k-waitmin">–</b><span>temps d'attente moyen (minutes)</span></div>
+  <div class="kpi"><b id="k-rating">–</b><span>note moyenne des chauffeurs (sur 5)</span></div>
 </section>
 
 <main>
@@ -75,9 +75,9 @@
     <div id="map"></div>
     <div class="legend">
       <span><i style="background:var(--aqua)"></i>taxi libre</span>
-      <span><i style="background:var(--orange)"></i>vers le client</span>
+      <span><i style="background:var(--orange)"></i>va chercher un client</span>
       <span><i style="background:var(--blue)"></i>en course</span>
-      <span><i style="background:var(--yellow)"></i>client en attente</span>
+      <span><i style="background:var(--yellow)"></i>client qui attend</span>
       <span><i style="background:#7b1fa2"></i>votre course</span>
     </div>
   </div>
@@ -102,21 +102,21 @@
     </div>
 
     <div class="card">
-      <h2>Piloter la simulation</h2>
-      <label>Demande : nouveaux clients par seconde (<span id="spawnv">0,4</span>)</label>
+      <h2>Changer la simulation</h2>
+      <label>Nombre de nouveaux clients par seconde (<span id="spawnv">0,4</span>)</label>
       <input type="range" id="spawn" min="0" max="3" step="0.1" value="0.4" style="width:100%">
       <div class="row" style="margin-top:8px">
         <button data-taxis="10">+10 taxis</button>
         <button data-taxis="-10">−10 taxis</button>
       </div>
-      <label>Événement : afflux de demande dans une zone</label>
+      <label>Beaucoup de clients d'un coup dans un quartier</label>
       <div class="row">
         <select id="ez"></select>
         <select id="ef"><option value="3">×3</option><option value="5">×5</option><option value="10">×10</option></select>
       </div>
-      <button id="event" style="margin-top:6px;width:100%">Déclencher (2 minutes)</button>
+      <button id="event" style="margin-top:6px;width:100%">Lancer (pendant 2 minutes)</button>
       <div class="row" style="margin-top:8px">
-        <button id="rebalance">Repositionnement</button>
+        <button id="rebalance">Envoyer les taxis libres là où on attend</button>
         <button id="rush">Heures de pointe</button>
         <button id="pause">Pause</button>
       </div>
@@ -126,13 +126,13 @@
 
   <div class="bottom">
     <div class="card">
-      <h2>Tension par zone (Spark, dernière minute)</h2>
-      <table><thead><tr><th>Zone</th><th class="n">Attente</th><th class="n">Libres</th><th class="n">Ratio</th><th class="n">Majoration</th><th>Niveau</th></tr></thead>
-        <tbody id="zones"><tr><td colspan="6" class="hint">En attente des agrégats Spark…</td></tr></tbody></table>
+      <h2>Quartiers qui manquent de taxis (dernière minute)</h2>
+      <table><thead><tr><th>Quartier</th><th class="n">Clients qui attendent</th><th class="n">Taxis libres</th><th class="n">Clients par taxi</th><th class="n">Prix</th><th>État</th></tr></thead>
+        <tbody id="zones"><tr><td colspan="6" class="hint">En attente des calculs de Spark…</td></tr></tbody></table>
     </div>
     <div class="card">
       <h2>Dernières courses</h2>
-      <table><thead><tr><th>Chauffeur</th><th>Trajet</th><th class="n">km</th><th class="n">TND</th><th class="n">Attente</th><th>Statut</th></tr></thead>
+      <table><thead><tr><th>Chauffeur</th><th>Trajet</th><th class="n">km</th><th class="n">Prix (dinars)</th><th class="n">Attente</th><th>Résultat</th></tr></thead>
         <tbody id="trips"></tbody></table>
     </div>
   </div>
@@ -191,8 +191,8 @@ async function refreshOverview() {
     $("k-waitmin").textContent = fmt(d.last_hour.avg_wait_min, 1);
     $("k-rating").textContent = d.last_hour.avg_rating ? fmt(d.last_hour.avg_rating, 2) : "–";
     $("zones").innerHTML = d.zones.length ? d.zones.map(z => `<tr><td>${z.zone}</td><td class="n">${z.demand}</td><td class="n">${z.supply}</td>
-      <td class="n">${fmt(z.ratio, 2)}</td><td class="n">×${fmt(z.surge, 2)}</td><td><span class="lvl ${z.level}">${z.level}</span></td></tr>`).join("")
-      : `<tr><td colspan="6" class="hint">En attente des agrégats Spark (lancer streaming_stats.py)…</td></tr>`;
+      <td class="n">${fmt(z.ratio, 2)}</td><td class="n">×${fmt(z.surge, 2)}</td><td><span class="lvl ${z.level}">${{normal: "calme", tendu: "chargé", critique: "saturé"}[z.level] || z.level}</span></td></tr>`).join("")
+      : `<tr><td colspan="6" class="hint">En attente des calculs de Spark…</td></tr>`;
     sim = d.simulator;
     $("simstate").innerHTML = sim ? `<span class="dot ${sim.paused ? "off" : "on"}"></span>simulateur ${sim.paused ? "en pause" : "actif"} · ${sim.taxis} taxis`
                                   : `<span class="dot off"></span>simulateur non détecté`;
@@ -202,7 +202,7 @@ async function refreshOverview() {
       $("pause").textContent = sim.paused ? "Reprendre" : "Pause";
       if (document.activeElement !== $("spawn")) { $("spawn").value = sim.spawn; $("spawnv").textContent = fmt(sim.spawn, 1); }
       const ev = Object.entries(sim.events || {}).map(([z, e]) => `${z} ×${e.factor} (${e.remaining_s} s)`).join(", ");
-      $("simparams").textContent = `Demande ${fmt(sim.spawn, 1)}/s · ${sim.trips_completed} courses, ${sim.trips_cancelled} annulées, CA ${fmt(sim.revenue_tnd, 1)} TND` + (ev ? ` · événements : ${ev}` : "");
+      $("simparams").textContent = `${fmt(sim.spawn, 1)} nouveau(x) client(s)/s · ${sim.trips_completed} courses finies, ${sim.trips_cancelled} annulées, ${fmt(sim.revenue_tnd, 1)} dinars gagnés` + (ev ? ` · afflux en cours : ${ev}` : "");
     }
   } catch (e) { $("simstate").innerHTML = `<span class="dot off"></span>${e.message}`; }
 }
@@ -249,13 +249,13 @@ async function refreshRide() {
       L.polyline([tp, st === "picked_up" ? drop : pick], {color: "#7b1fa2", dashArray: "6 6"}).addTo(rideLayer);
       L.circleMarker(tp, {radius: 9, color: "#fff", weight: 2, fillColor: "#7b1fa2", fillOpacity: 1}).bindTooltip(d.taxi.taxi_id, {permanent: true}).addTo(rideLayer);
     }
-    const fare = `${fmt(c.fare_tnd, 3)} TND` + (c.surge > 1 ? ` (majoration ×${fmt(c.surge, 2)})` : "");
+    const fare = `${fmt(c.fare_tnd, 3)} TND` + (c.surge > 1 ? ` (prix ×${fmt(c.surge, 2)} car beaucoup de demande)` : "");
     $("ride-text").innerHTML = {
-      waiting: `En attente d'un taxi libre · tarif estimé ${fare}`,
-      assigned: `Taxi <b>${c.taxi_id}</b>${d.taxi ? " (" + d.taxi.driver + ")" : ""} en approche` + (c.eta_min != null ? ` · arrivée estimée ${fmt(c.eta_min, 1)} min` : "") + ` · ${fare}`,
+      waiting: `On cherche un taxi libre · prix prévu ${fare}`,
+      assigned: `Taxi <b>${c.taxi_id}</b>${d.taxi ? " (" + d.taxi.driver + ")" : ""} arrive` + (c.eta_min != null ? ` · dans environ ${fmt(c.eta_min, 1)} min` : "") + ` · ${fare}`,
       picked_up: `En course vers ${c.dropoff_zone} avec ${c.taxi_id} · ${fmt(c.trip_km, 1)} km · ${fare}`,
       completed: `Course terminée · ${fmt(c.trip_km, 1)} km · <b>${fare}</b>` + (c.rating ? ` · note ${c.rating}/5` : "") + (c.payment ? ` · ${c.payment}` : ""),
-      cancelled: `Annulée : aucun taxi libre dans le délai.`,
+      cancelled: `Annulée : aucun taxi libre à temps.`,
     }[st] || st;
     if (st === "completed" || st === "cancelled") ride = null;
   } catch (e) {}
@@ -272,7 +272,7 @@ document.querySelectorAll("[data-taxis]").forEach(b => b.onclick = () => {
   control({cmd: n > 0 ? "add_taxis" : "remove_taxis", value: Math.abs(n)}, `${n > 0 ? "+" : "−"}${Math.abs(n)} taxis`);
 });
 $("event").onclick = () => control({cmd: "event", zone: $("ez").value, factor: +$("ef").value, duration_s: 120}, `Afflux ×${$("ef").value} sur ${$("ez").value}`);
-$("rebalance").onclick = () => control({cmd: "set_rebalance", value: !(sim && sim.rebalance)}, "Repositionnement " + (sim && sim.rebalance ? "désactivé" : "activé"));
+$("rebalance").onclick = () => control({cmd: "set_rebalance", value: !(sim && sim.rebalance)}, "Envoi des taxis libres " + (sim && sim.rebalance ? "arrêté" : "activé"));
 $("rush").onclick = () => control({cmd: "set_rush", value: !(sim && sim.rush)}, "Heures de pointe " + (sim && sim.rush ? "désactivées" : "activées"));
 $("pause").onclick = () => control({cmd: sim && sim.paused ? "resume" : "pause"}, sim && sim.paused ? "Reprise" : "Pause");
 

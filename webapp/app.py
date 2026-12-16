@@ -91,9 +91,9 @@ def index():
 @app.get("/api/config")
 def config():
     return jsonify(zones=ZONES, kibana=KIBANA, dashboards=[
-        ["Suivi temps réel", f"{KIBANA}/app/dashboards#/view/uber-dashboard"],
-        ["Activité & revenus", f"{KIBANA}/app/dashboards#/view/uber-dash-business"],
-        ["Tension & tarification", f"{KIBANA}/app/dashboards#/view/uber-dash-surge"],
+        ["En direct", f"{KIBANA}/app/dashboards#/view/uber-dashboard"],
+        ["Courses et revenus", f"{KIBANA}/app/dashboards#/view/uber-dash-business"],
+        ["Quartiers en manque de taxis", f"{KIBANA}/app/dashboards#/view/uber-dash-surge"],
         ["Chauffeurs", f"{KIBANA}/app/dashboards#/view/uber-dash-drivers"],
     ])
 
