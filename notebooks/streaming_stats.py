@@ -3,10 +3,13 @@ Spark Structured Streaming : statistiques par zone toutes les 30 s.
 Lit Kafka (taxi-locations + client-requests), calcule :
   - taxis disponibles / en course par zone
   - demandes en attente par zone
-  - ratio demande / offre (indicateur de "surge pricing")
-et renvoie le resultat dans Kafka (topic zone-stats) -> Logstash -> Kibana.
+  - ratio demande / offre, niveau de tension, majoration conseillee et alerte
+et renvoie les resultats dans Kafka -> Logstash -> Kibana :
+  - topic zone-stats  : offre et demande par zone (fenetres de 30 s)
+  - topic zone-alerts : tension par zone (fenetres glissantes de 1 min, pas de 15 s)
 
-Dans Jupyter :  %run streaming_stats.py   (ou copier dans une cellule)
+Dans Jupyter :  %run streaming_stats.py
+En ligne de commande (start.sh) : python streaming_stats.py   (reste actif)
 """
 import pyspark
 from pyspark.sql import SparkSession, functions as F
@@ -83,9 +86,50 @@ def to_kafka(df, name):
 q1 = to_kafka(taxi_stats, "taxi_stats")
 q2 = to_kafka(client_stats, "client_stats")
 
+# ---------------------------------------------------------------- Tension et alertes
+# On fusionne les deux flux pour calculer offre ET demande dans la meme fenetre.
+ALERT_RATIO = 2.0      # plus de 2 clients en attente par taxi libre => alerte
+events = (taxis.select("zone", "ts", "status", F.col("taxi_id").alias("id"), F.lit("taxi").alias("kind"))
+          .unionByName(clients.select("zone", "ts", "status", F.col("request_id").alias("id"), F.lit("client").alias("kind"))))
+
+tension = (events.withWatermark("ts", "1 minute")
+           .groupBy(F.window("ts", "1 minute", "15 seconds"), "zone")
+           .agg(F.approx_count_distinct(F.when((F.col("kind") == "client") & (F.col("status") == "waiting"), F.col("id"))).alias("demand"),
+                F.approx_count_distinct(F.when((F.col("kind") == "taxi") & (F.col("status") == "available"), F.col("id"))).alias("supply"),
+                F.approx_count_distinct(F.when(F.col("kind") == "taxi", F.col("id"))).alias("fleet"))
+           .withColumn("ratio", F.round(F.col("demand") / F.greatest(F.col("supply"), F.lit(1)), 2))
+           .withColumn("surge", F.round(F.least(F.lit(2.5), F.greatest(F.lit(1.0), 1 + 0.15 * (F.col("ratio") - 1))), 2))
+           .withColumn("level", F.when(F.col("ratio") >= ALERT_RATIO * 2, "critique")
+                                 .when(F.col("ratio") >= ALERT_RATIO, "tendu")
+                                 .otherwise("normal"))
+           .withColumn("alert", F.col("ratio") >= ALERT_RATIO)
+           .withColumn("message", F.when(F.col("alert"), F.concat(F.lit("Zone "), F.col("zone"), F.lit(" : "),
+                                                                   F.col("demand").cast("string"), F.lit(" clients pour "),
+                                                                   F.col("supply").cast("string"), F.lit(" taxi(s) libre(s)")))))
+
+
+def to_topic(df, topic, name):
+    out = (df.withColumn("timestamp", F.date_format(F.col("window.end"), "yyyy-MM-dd'T'HH:mm:ssXXX"))
+             .drop("window")
+             .select(F.col("zone").alias("key"), F.to_json(F.struct("*")).alias("value")))
+    return (out.writeStream.format("kafka")
+            .option("kafka.bootstrap.servers", BOOTSTRAP)
+            .option("topic", topic)
+            .option("checkpointLocation", f"/tmp/checkpoints/{name}")
+            .outputMode("update")
+            .start())
+
+
+q4 = to_topic(tension, "zone-alerts", "zone_alerts")
+
 # Affichage console pour verifier
 q3 = (client_stats.writeStream.format("console")
       .option("truncate", "false").outputMode("update").start())
 
-print("Streaming lance. Spark UI : http://localhost:4040")
+print("Streaming lance. Spark UI : http://localhost:4040", flush=True)
+
+try:                       # dans Jupyter, le noyau garde les requetes actives
+    get_ipython()          # noqa: F821
+except NameError:          # en ligne de commande, on attend indefiniment
+    spark.streams.awaitAnyTermination()
 # Pour arreter : for q in spark.streams.active: q.stop()

@@ -19,7 +19,7 @@ RUNNING=$(docker compose ps --status running --services 2>/dev/null | wc -l)
 
 echo "2. Kafka : les topics reçoivent des messages"
 T1=$(offset taxi-locations); C1=$(offset client-requests)
-H1=$(count taxi-locations-history); Z1=$(count zone-stats)
+H1=$(count taxi-locations-history); Z1=$(count zone-stats); A1=$(count zone-alerts); R1=$(count trips-history)
 sleep 10
 T2=$(offset taxi-locations); C2=$(offset client-requests)
 [ "$T2" -gt "$T1" ] && ok "taxi-locations : +$((T2-T1)) messages en 10 s" || ko "taxi-locations n'avance pas"
@@ -43,9 +43,18 @@ echo "4. Spark : agrégats par zone"
 sleep 20; Z2=$(count zone-stats)
 [ "$Z2" -gt "$Z1" ] && ok "zone-stats : +$((Z2-Z1)) agrégats en 30 s (total $Z2)" || ko "zone-stats n'avance pas (Spark lancé ?)"
 
-echo "5. Kibana"
-S=$(curl -s -o /dev/null -w '%{http_code}' -H 'kbn-xsrf: true' "$KB/api/saved_objects/dashboard/uber-dashboard")
-[ "$S" = "200" ] && ok "tableau de bord uber-dashboard présent" || ko "tableau de bord absent (HTTP $S)"
+A2=$(count zone-alerts)
+[ "$A2" -gt "$A1" ] && ok "zone-alerts : +$((A2-A1)) fenêtres de tension en 30 s (total $A2)" || ko "zone-alerts n'avance pas"
+R2=$(count trips-history)
+[ "$R2" -gt "$R1" ] && ok "trips-history : +$((R2-R1)) courses terminées ou annulées (total $R2)" || ko "trips-history n'avance pas"
+
+echo "5. Kibana et centre de contrôle"
+for D in uber-dashboard uber-dash-business uber-dash-surge uber-dash-drivers; do
+  S=$(curl -s -o /dev/null -w '%{http_code}' -H 'kbn-xsrf: true' "$KB/api/saved_objects/dashboard/$D")
+  [ "$S" = "200" ] && ok "tableau de bord $D présent" || ko "tableau de bord $D absent (HTTP $S)"
+done
+S=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/api/overview)
+[ "$S" = "200" ] && ok "centre de contrôle opérationnel (http://localhost:5000)" || ko "centre de contrôle injoignable (HTTP $S)"
 S=$(curl -s -o /dev/null -w '%{http_code}' -H 'kbn-xsrf: true' "$KB/api/saved_objects/map/uber-map")
 [ "$S" = "200" ] && ok "carte uber-map présente" || ko "carte absente (HTTP $S)"
 TOP=$(curl -s "$ES/client-requests-history/_search?size=0" -H 'Content-Type: application/json' \

@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uber Tunis — Centre de contrôle</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#16181d; --mute:#5b5f66; --line:#e1e3e8; --navy:#1F3864;
+          --blue:#257de0; --orange:#f47230; --aqua:#00b894; --yellow:#f2a600; --red:#c62828; --green:#2e7d32; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--navy); color:#fff; padding:10px 18px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header .links { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  header .links a { color:#fff; text-decoration:none; font-size:12.5px; padding:4px 9px; border:1px solid rgba(255,255,255,.35); border-radius:14px; }
+  header .links a:hover { background:rgba(255,255,255,.12); }
+  .dot { width:9px; height:9px; border-radius:50%; display:inline-block; background:#999; margin-right:6px; }
+  .dot.on { background:#4cd964; } .dot.off { background:#ff5a52; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; padding:12px 16px 0; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-top:3px solid var(--navy); border-radius:8px; padding:8px 12px; }
+  .kpi b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+  .kpi span { color:var(--mute); font-size:12px; }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:12px; padding:12px 16px 16px; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+  .card h2 { font-size:14px; margin:0 0 10px; color:var(--navy); }
+  #map { height:560px; border-radius:10px; border:1px solid var(--line); }
+  label { display:block; font-size:12px; color:var(--mute); margin:6px 0 3px; }
+  select, input[type=number] { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; background:#fff; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  button { font:inherit; padding:7px 10px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--navy); color:#fff; border-color:var(--navy); }
+  button:hover { filter:brightness(.96); }
+  button.active { background:#e7f0fb; border-color:var(--blue); color:var(--navy); }
+  .hint { font-size:12px; color:var(--mute); margin-top:6px; }
+  .ride { border-left:3px solid var(--blue); padding:6px 10px; background:#f6f9fe; border-radius:4px; margin-top:8px; display:none; }
+  .steps { display:flex; gap:4px; margin:6px 0; }
+  .steps span { flex:1; height:5px; border-radius:3px; background:var(--line); }
+  .steps span.on { background:var(--blue); }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); }
+  th { color:var(--mute); font-weight:600; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .lvl { font-size:11px; padding:1px 7px; border-radius:9px; color:#fff; }
+  .lvl.normal { background:var(--green); } .lvl.tendu { background:#d68900; } .lvl.critique { background:var(--red); }
+  .legend { display:flex; gap:12px; font-size:12px; color:var(--mute); margin-top:6px; flex-wrap:wrap; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:-1px; }
+  .bottom { grid-column:1 / -1; display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width: 900px) { .bottom { grid-template-columns:1fr; } }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#222; color:#fff; padding:8px 14px; border-radius:6px; display:none; z-index:2000; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🚕 Uber Tunis — Centre de contrôle</h1>
+  <span id="simstate"><span class="dot"></span>simulateur…</span>
+  <div class="links" id="links"></div>
+</header>
+
+<section class="kpis">
+  <div class="kpi"><b id="k-free">–</b><span>taxis libres</span></div>
+  <div class="kpi"><b id="k-busy">–</b><span>taxis occupés</span></div>
+  <div class="kpi"><b id="k-wait">–</b><span>clients en attente</span></div>
+  <div class="kpi"><b id="k-trips">–</b><span>courses (60 min)</span></div>
+  <div class="kpi"><b id="k-ca">–</b><span>chiffre d'affaires (60 min, TND)</span></div>
+  <div class="kpi"><b id="k-cancel">–</b><span>taux d'annulation (60 min)</span></div>
+  <div class="kpi"><b id="k-waitmin">–</b><span>attente moyenne (min)</span></div>
+  <div class="kpi"><b id="k-rating">–</b><span>note moyenne /5</span></div>
+</section>
+
+<main>
+  <div>
+    <div id="map"></div>
+    <div class="legend">
+      <span><i style="background:var(--aqua)"></i>taxi libre</span>
+      <span><i style="background:var(--orange)"></i>vers le client</span>
+      <span><i style="background:var(--blue)"></i>en course</span>
+      <span><i style="background:var(--yellow)"></i>client en attente</span>
+      <span><i style="background:#7b1fa2"></i>votre course</span>
+    </div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h2>Réserver une course</h2>
+      <div class="row">
+        <div><label>Départ</label><select id="pz"></select></div>
+        <div><label>Arrivée</label><select id="dz"></select></div>
+      </div>
+      <div class="hint">Ou cliquez sur la carte : 1<sup>er</sup> clic = départ, 2<sup>e</sup> clic = arrivée.</div>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="book">Commander</button>
+        <button id="clearpts">Effacer les points</button>
+      </div>
+      <div class="ride" id="ride">
+        <b id="ride-title">Course</b>
+        <div class="steps"><span></span><span></span><span></span><span></span></div>
+        <div id="ride-text" class="hint"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Piloter la simulation</h2>
+      <label>Demande : nouveaux clients par seconde (<span id="spawnv">0,4</span>)</label>
+      <input type="range" id="spawn" min="0" max="3" step="0.1" value="0.4" style="width:100%">
+      <div class="row" style="margin-top:8px">
+        <button data-taxis="10">+10 taxis</button>
+        <button data-taxis="-10">−10 taxis</button>
+      </div>
+      <label>Événement : afflux de demande dans une zone</label>
+      <div class="row">
+        <select id="ez"></select>
+        <select id="ef"><option value="3">×3</option><option value="5">×5</option><option value="10">×10</option></select>
+      </div>
+      <button id="event" style="margin-top:6px;width:100%">Déclencher (2 minutes)</button>
+      <div class="row" style="margin-top:8px">
+        <button id="rebalance">Repositionnement</button>
+        <button id="rush">Heures de pointe</button>
+        <button id="pause">Pause</button>
+      </div>
+      <div class="hint" id="simparams"></div>
+    </div>
+  </aside>
+
+  <div class="bottom">
+    <div class="card">
+      <h2>Tension par zone (Spark, dernière minute)</h2>
+      <table><thead><tr><th>Zone</th><th class="n">Attente</th><th class="n">Libres</th><th class="n">Ratio</th><th class="n">Majoration</th><th>Niveau</th></tr></thead>
+        <tbody id="zones"><tr><td colspan="6" class="hint">En attente des agrégats Spark…</td></tr></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Dernières courses</h2>
+      <table><thead><tr><th>Chauffeur</th><th>Trajet</th><th class="n">km</th><th class="n">TND</th><th class="n">Attente</th><th>Statut</th></tr></thead>
+        <tbody id="trips"></tbody></table>
+    </div>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 0) => (v ?? 0).toLocaleString("fr-FR", {minimumFractionDigits: d, maximumFractionDigits: d});
+const COLORS = {available: "#00b894", to_pickup: "#f47230", on_trip: "#257de0"};
+let sim = null, ride = null, pts = [];
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 2500); }
+async function api(path, body) {
+  const r = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ---------------------------------------------------------------- carte
+const map = L.map("map").setView([36.82, 10.21], 12);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 18, attribution: "© OpenStreetMap"}).addTo(map);
+const taxiLayer = L.layerGroup().addTo(map), clientLayer = L.layerGroup().addTo(map), rideLayer = L.layerGroup().addTo(map);
+const ptsLayer = L.layerGroup().addTo(map);
+
+map.on("click", e => {
+  if (pts.length >= 2) pts = [];
+  pts.push(e.latlng);
+  ptsLayer.clearLayers();
+  pts.forEach((p, i) => L.marker(p, {title: i ? "Arrivée" : "Départ"}).bindTooltip(i ? "Arrivée" : "Départ", {permanent: true}).addTo(ptsLayer));
+});
+$("clearpts").onclick = () => { pts = []; ptsLayer.clearLayers(); };
+
+async function refreshMap() {
+  try {
+    const d = await api("/api/map");
+    taxiLayer.clearLayers(); clientLayer.clearLayers();
+    d.clients.forEach(c => L.circleMarker([c.pickup_lat, c.pickup_lon], {radius: 4, color: "#fff", weight: 1, fillColor: "#f2a600", fillOpacity: .95})
+      .bindTooltip(`Client ${c.request_id} (${c.zone})`).addTo(clientLayer));
+    d.taxis.forEach(t => L.circleMarker([t.lat, t.lon], {radius: 6, color: "#fff", weight: 1.5, fillColor: COLORS[t.status] || "#888", fillOpacity: .95})
+      .bindTooltip(`${t.taxi_id} · ${t.driver}<br>${t.status} · ${t.zone} · ${t.speed_kmh} km/h`).addTo(taxiLayer));
+  } catch (e) { /* ES pas encore prêt */ }
+}
+
+// ---------------------------------------------------------------- indicateurs
+async function refreshOverview() {
+  try {
+    const d = await api("/api/overview");
+    $("k-free").textContent = fmt(d.taxis.available);
+    $("k-busy").textContent = fmt((d.taxis.to_pickup || 0) + (d.taxis.on_trip || 0));
+    $("k-wait").textContent = fmt(d.waiting);
+    $("k-trips").textContent = fmt(d.last_hour.completed);
+    $("k-ca").textContent = fmt(d.last_hour.revenue_tnd, 1);
+    $("k-cancel").textContent = fmt(100 * d.last_hour.cancel_rate, 1) + " %";
+    $("k-waitmin").textContent = fmt(d.last_hour.avg_wait_min, 1);
+    $("k-rating").textContent = d.last_hour.avg_rating ? fmt(d.last_hour.avg_rating, 2) : "–";
+    $("zones").innerHTML = d.zones.length ? d.zones.map(z => `<tr><td>${z.zone}</td><td class="n">${z.demand}</td><td class="n">${z.supply}</td>
+      <td class="n">${fmt(z.ratio, 2)}</td><td class="n">×${fmt(z.surge, 2)}</td><td><span class="lvl ${z.level}">${z.level}</span></td></tr>`).join("")
+      : `<tr><td colspan="6" class="hint">En attente des agrégats Spark (lancer streaming_stats.py)…</td></tr>`;
+    sim = d.simulator;
+    $("simstate").innerHTML = sim ? `<span class="dot ${sim.paused ? "off" : "on"}"></span>simulateur ${sim.paused ? "en pause" : "actif"} · ${sim.taxis} taxis`
+                                  : `<span class="dot off"></span>simulateur non détecté`;
+    if (sim) {
+      $("rebalance").classList.toggle("active", sim.rebalance);
+      $("rush").classList.toggle("active", sim.rush);
+      $("pause").textContent = sim.paused ? "Reprendre" : "Pause";
+      if (document.activeElement !== $("spawn")) { $("spawn").value = sim.spawn; $("spawnv").textContent = fmt(sim.spawn, 1); }
+      const ev = Object.entries(sim.events || {}).map(([z, e]) => `${z} ×${e.factor} (${e.remaining_s} s)`).join(", ");
+      $("simparams").textContent = `Demande ${fmt(sim.spawn, 1)}/s · ${sim.trips_completed} courses, ${sim.trips_cancelled} annulées, CA ${fmt(sim.revenue_tnd, 1)} TND` + (ev ? ` · événements : ${ev}` : "");
+    }
+  } catch (e) { $("simstate").innerHTML = `<span class="dot off"></span>${e.message}`; }
+}
+
+async function refreshTrips() {
+  try {
+    const t = await api("/api/trips");
+    $("trips").innerHTML = t.map(x => `<tr><td>${x.driver || "–"}</td><td>${x.pickup_zone} → ${x.dropoff_zone}</td>
+      <td class="n">${x.status === "completed" ? fmt(x.trip_km, 1) : "–"}</td><td class="n">${x.status === "completed" ? fmt(x.fare_tnd, 2) : "–"}</td>
+      <td class="n">${fmt(x.wait_min, 1)} min</td><td>${x.status === "completed" ? "✔ terminée" : "✖ annulée"}${x.source === "reservation" ? " · web" : ""}</td></tr>`).join("");
+  } catch (e) {}
+}
+
+// ---------------------------------------------------------------- réservation
+$("book").onclick = async () => {
+  const body = {pickup_zone: $("pz").value, dropoff_zone: $("dz").value};
+  if (pts.length >= 1) { body.pickup_lat = pts[0].lat; body.pickup_lon = pts[0].lng; }
+  if (pts.length >= 2) { body.dropoff_lat = pts[1].lat; body.dropoff_lon = pts[1].lng; }
+  try {
+    const r = await api("/api/book", body);
+    ride = {id: r.request_id, since: Date.now()};
+    $("ride").style.display = "block";
+    $("ride-title").textContent = `Course ${r.request_id}`;
+    $("ride-text").textContent = "Demande envoyée, recherche d'un taxi…";
+    toast("Course commandée");
+  } catch (e) { toast(e.message); }
+};
+
+const STEP = {waiting: 1, assigned: 2, picked_up: 3, completed: 4, cancelled: 4};
+async function refreshRide() {
+  if (!ride) return;
+  try {
+    const d = await api(`/api/ride/${ride.id}`);
+    const c = d.trip || d.request;
+    rideLayer.clearLayers();
+    if (!c) { $("ride-text").textContent = "Demande en cours de transmission…"; return; }
+    const st = c.status;
+    document.querySelectorAll("#ride .steps span").forEach((s, i) => s.classList.toggle("on", i < STEP[st]));
+    const pick = [c.pickup_lat, c.pickup_lon], drop = [c.dropoff_lat, c.dropoff_lon];
+    L.circleMarker(pick, {radius: 8, color: "#7b1fa2", weight: 3, fillOpacity: .2}).bindTooltip("Prise en charge").addTo(rideLayer);
+    L.circleMarker(drop, {radius: 8, color: "#7b1fa2", weight: 3, fillColor: "#7b1fa2", fillOpacity: .6}).bindTooltip("Destination").addTo(rideLayer);
+    if (d.taxi && st !== "completed") {
+      const tp = [d.taxi.lat, d.taxi.lon];
+      L.polyline([tp, st === "picked_up" ? drop : pick], {color: "#7b1fa2", dashArray: "6 6"}).addTo(rideLayer);
+      L.circleMarker(tp, {radius: 9, color: "#fff", weight: 2, fillColor: "#7b1fa2", fillOpacity: 1}).bindTooltip(d.taxi.taxi_id, {permanent: true}).addTo(rideLayer);
+    }
+    const fare = `${fmt(c.fare_tnd, 3)} TND` + (c.surge > 1 ? ` (majoration ×${fmt(c.surge, 2)})` : "");
+    $("ride-text").innerHTML = {
+      waiting: `En attente d'un taxi libre · tarif estimé ${fare}`,
+      assigned: `Taxi <b>${c.taxi_id}</b>${d.taxi ? " (" + d.taxi.driver + ")" : ""} en approche` + (c.eta_min != null ? ` · arrivée estimée ${fmt(c.eta_min, 1)} min` : "") + ` · ${fare}`,
+      picked_up: `En course vers ${c.dropoff_zone} avec ${c.taxi_id} · ${fmt(c.trip_km, 1)} km · ${fare}`,
+      completed: `Course terminée · ${fmt(c.trip_km, 1)} km · <b>${fare}</b>` + (c.rating ? ` · note ${c.rating}/5` : "") + (c.payment ? ` · ${c.payment}` : ""),
+      cancelled: `Annulée : aucun taxi libre dans le délai.`,
+    }[st] || st;
+    if (st === "completed" || st === "cancelled") ride = null;
+  } catch (e) {}
+}
+
+// ---------------------------------------------------------------- pilotage
+async function control(cmd, msg) {
+  try { await api("/api/control", cmd); toast(msg); setTimeout(refreshOverview, 1500); } catch (e) { toast(e.message); }
+}
+$("spawn").oninput = e => $("spawnv").textContent = fmt(+e.target.value, 1);
+$("spawn").onchange = e => control({cmd: "set_spawn", value: +e.target.value}, `Demande : ${fmt(+e.target.value, 1)} client/s`);
+document.querySelectorAll("[data-taxis]").forEach(b => b.onclick = () => {
+  const n = +b.dataset.taxis;
+  control({cmd: n > 0 ? "add_taxis" : "remove_taxis", value: Math.abs(n)}, `${n > 0 ? "+" : "−"}${Math.abs(n)} taxis`);
+});
+$("event").onclick = () => control({cmd: "event", zone: $("ez").value, factor: +$("ef").value, duration_s: 120}, `Afflux ×${$("ef").value} sur ${$("ez").value}`);
+$("rebalance").onclick = () => control({cmd: "set_rebalance", value: !(sim && sim.rebalance)}, "Repositionnement " + (sim && sim.rebalance ? "désactivé" : "activé"));
+$("rush").onclick = () => control({cmd: "set_rush", value: !(sim && sim.rush)}, "Heures de pointe " + (sim && sim.rush ? "désactivées" : "activées"));
+$("pause").onclick = () => control({cmd: sim && sim.paused ? "resume" : "pause"}, sim && sim.paused ? "Reprise" : "Pause");
+
+// ---------------------------------------------------------------- démarrage
+(async () => {
+  const c = await api("/api/config");
+  for (const id of ["pz", "dz", "ez"]) $(id).innerHTML = c.zones.map(z => `<option>${z}</option>`).join("");
+  $("dz").value = "Lac";
+  $("links").innerHTML = c.dashboards.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join("");
+  refreshOverview(); refreshMap(); refreshTrips();
+  setInterval(refreshMap, 2000); setInterval(refreshRide, 1500);
+  setInterval(refreshOverview, 4000); setInterval(refreshTrips, 5000);
+})();
+</script>
+</body>
+</html>
